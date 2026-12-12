@@ -3,7 +3,6 @@
 import { Suspense } from "react"
 import { useSearchParams } from "next/navigation"
 import Image from "next/image"
-import Link from "next/link"
 import { RegistrationView } from "@/components/registration-view"
 import { isAds2PubRef } from "@/lib/ads2pub"
 
@@ -14,40 +13,36 @@ function RegisterPageContent() {
   const inviteParam = searchParams.get("invite") || (ref && !isAds2PubRef(ref) ? ref : "")
 
   return (
-    <div className="relative min-h-screen bg-[#0B0A08] flex flex-col items-center justify-start py-8 px-4 overflow-x-hidden selection:bg-[#D5A33D]/30">
-      
-      {/* Background radial gradient */}
-      <div className="fixed inset-0 bg-[radial-gradient(130%_90%_at_50%_0%,#1B130B_0%,#130D08_45%,#0B0A08_100%)] pointer-events-none" />
-      <div className="fixed inset-0 bg-[linear-gradient(140deg,rgba(53,35,19,0.35)_0%,rgba(27,19,11,0.18)_40%,transparent_75%)] pointer-events-none" />
+    <div className="relative min-h-screen bg-[#0B1220] flex flex-col items-center justify-start pb-14 overflow-x-hidden selection:bg-amber-400/30">
+      {/* Subtle dusk radial backdrop */}
+      <div className="fixed inset-0 bg-[radial-gradient(120%_80%_at_50%_0%,#162238_0%,#0B1220_55%,#070C16_100%)] pointer-events-none" />
 
-      {/* Top Header Logo */}
-      <div className="relative z-10 mb-4 flex items-center justify-between w-full max-w-[420px]">
-        <Link href="/" className="flex items-center gap-2">
-          <div className="relative size-10 rounded-full border-2 border-amber-400 overflow-hidden shadow-md">
+      {/* Top Banner */}
+      <div className="relative w-full max-w-md h-52 sm:h-60 overflow-hidden z-10">
+        <Image
+          src="/dairymilk/bannerr.png"
+          alt="PaisaX Solar Banner"
+          fill
+          className="object-cover object-center"
+          priority
+        />
+        <div className="absolute inset-0 bg-gradient-to-b from-transparent via-[#0B1220]/30 to-[#0B1220]" />
+      </div>
+
+      {/* Card Wrapper with Floating Circular Logo */}
+      <div className="relative -mt-14 w-full max-w-[400px] px-3 sm:px-4 z-10">
+        <div className="absolute -top-11 left-1/2 -translate-x-1/2 z-20">
+          <div className="relative size-22 rounded-full border-4 border-white bg-[#0B1220] shadow-[0_12px_28px_rgba(0,0,0,0.6)] overflow-hidden ring-2 ring-amber-400/60">
             <Image
               src="/dairymilk/logo.png"
-              alt="PaisaX"
+              alt="PaisaX Solar"
               fill
               className="object-cover"
               priority
             />
           </div>
-          <div>
-            <span className="text-base font-black text-white tracking-tight block">PaisaX Solar</span>
-            <span className="text-[10px] font-bold text-amber-400 block -mt-0.5">Green Energy Rewards</span>
-          </div>
-        </Link>
+        </div>
 
-        <Link
-          href="/login"
-          className="rounded-full bg-white/10 hover:bg-white/15 px-3.5 py-1.5 text-xs font-bold text-amber-200 border border-amber-500/30 transition-all"
-        >
-          Login
-        </Link>
-      </div>
-
-      {/* Main Registration View */}
-      <div className="relative z-10 w-full max-w-[420px]">
         <RegistrationView initialInviteCode={inviteParam} />
       </div>
     </div>
@@ -56,7 +51,7 @@ function RegisterPageContent() {
 
 export default function RegisterPage() {
   return (
-    <Suspense fallback={<div className="min-h-screen bg-[#0B0A08]" />}>
+    <Suspense fallback={<div className="min-h-screen bg-[#0B1220]" />}>
       <RegisterPageContent />
     </Suspense>
   )
