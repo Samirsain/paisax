@@ -4,6 +4,7 @@ import { AppShell } from "@/components/app-shell"
 import { Toaster } from "@/components/ui/sonner"
 import { NotificationProvider } from "@/components/notification-provider"
 import { AuthProvider } from "@/lib/auth"
+import { Ads2PubCapture } from "@/components/ads2pub-capture"
 import "./globals.css"
 
 const inter = Inter({ variable: "--font-inter", subsets: ["latin"] })
@@ -31,6 +32,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       <body className="min-h-dvh" suppressHydrationWarning>
         <AuthProvider>
           <NotificationProvider />
+          <Ads2PubCapture />
           <AppShell>{children}</AppShell>
           <Toaster />
         </AuthProvider>

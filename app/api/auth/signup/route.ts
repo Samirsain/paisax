@@ -1,4 +1,5 @@
-import { type NextRequest, NextResponse } from "next/server"
+import { type NextRequest, NextResponse, after } from "next/server"
+import { ADS2PUB_CLICK_COOKIE, ADS2PUB_REF_COOKIE, isAds2PubClickId, isAds2PubRef, sendAds2PubPostback } from "@/lib/ads2pub"
 import { db } from "@/lib/db"
 import { cookies } from "next/headers"
 import { parseGameState } from "@/lib/order-credit"
@@ -97,6 +98,13 @@ export async function POST(req: NextRequest) {
 
     const cookieStore = await cookies()
     cookieStore.set("paisax_uid", user.id, { httpOnly: true, sameSite: "lax", maxAge: 60 * 60 * 24 * 30, path: "/" })
+
+    // Ads2Pub attribution: credit the publisher whose link brought this visitor (runs after the response)
+    const ads2pubRef = cookieStore.get(ADS2PUB_REF_COOKIE)?.value
+    if (isAds2PubRef(ads2pubRef)) {
+      const click = cookieStore.get(ADS2PUB_CLICK_COOKIE)?.value
+      after(() => sendAds2PubPostback({ code: ads2pubRef, clickId: isAds2PubClickId(click) ? click : undefined, userId: String(user.id) }))
+    }
 
     return NextResponse.json({
       id: user.id,

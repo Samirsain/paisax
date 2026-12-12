@@ -5,10 +5,13 @@ import { useSearchParams } from "next/navigation"
 import Image from "next/image"
 import Link from "next/link"
 import { RegistrationView } from "@/components/registration-view"
+import { isAds2PubRef } from "@/lib/ads2pub"
 
 function RegisterPageContent() {
   const searchParams = useSearchParams()
-  const inviteParam = searchParams.get("invite") || searchParams.get("ref") || ""
+  const ref = searchParams.get("ref")
+  // An Ads2Pub link code (7+ chars) is tracking, not a PaisaX invite code (6 chars)
+  const inviteParam = searchParams.get("invite") || (ref && !isAds2PubRef(ref) ? ref : "")
 
   return (
     <div className="relative min-h-screen bg-[#0B0A08] flex flex-col items-center justify-start py-8 px-4 overflow-x-hidden selection:bg-[#D5A33D]/30">
