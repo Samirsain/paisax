@@ -1,7 +1,7 @@
 "use client"
 
 import React from "react"
-import { ArrowRightIcon, ShieldCheckIcon } from "lucide-react"
+import { ArrowRightIcon, CheckCircle2Icon, LockIcon, ShieldCheckIcon, ZapIcon } from "lucide-react"
 
 // ── PHONEPE ICON ────────────────────────────────────────────────────────────────
 export function PhonePeLogo({ className = "size-4" }: { className?: string }) {
@@ -75,35 +75,84 @@ export function WelcomeBonusBanner({
 }: WelcomeBonusBannerProps) {
   return (
     <div className={`space-y-2 ${className}`}>
-      {/* ── BONUS CARD ── */}
-      <div className="rounded-2xl bg-[#FFFCF7] border border-amber-200/70 shadow-sm px-4 py-3.5">
+      {/* ── BONUS CARD (Warm Beige & Light Orange Shade + Endowed Progress Strip) ── */}
+      <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-[#FFF9F2] via-[#FEF1DF] to-[#FDE7CC] ring-1 ring-[#FDBA74]/60 shadow-[0_8px_22px_-8px_rgba(234,88,12,0.16)] px-4 py-3.5 text-[#1C1917]">
+        <span
+          aria-hidden
+          className="gold-sheen pointer-events-none absolute inset-y-0 left-0 w-16 bg-gradient-to-r from-transparent via-white/55 to-transparent"
+        />
+
         {/* Top row: label + badge */}
-        <div className="flex items-center justify-between">
-          <span className="text-[11px] font-semibold text-amber-700/80 tracking-wide uppercase">
-            Free New User Gift
+        <div className="relative flex items-center justify-between gap-2">
+          <span className="text-[11px] font-bold text-[#9A3412] tracking-wide uppercase">
+            New User Welcome Gift
           </span>
-          <span className="text-[10px] font-bold text-amber-600 bg-amber-100 rounded-full px-2 py-0.5">
-            100% FREE
+          <span className="inline-flex items-center gap-1 text-[10px] font-extrabold text-[#9A3412] bg-[#FFEDD5] ring-1 ring-[#FDBA74]/75 rounded-full px-2.5 py-0.5 tabular-nums">
+            <CheckCircle2Icon className="size-3 text-emerald-600" />
+            <span>₹50 × 4 Days</span>
           </span>
         </div>
 
         {/* Main heading */}
-        <h2 className="mt-1.5 text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight leading-none">
-          ₹200 <span className="text-amber-500">Welcome Bonus</span>
+        <h2 className="font-heading relative mt-1.5 text-2xl sm:text-[28px] font-extrabold text-[#1C1917] tracking-tight leading-none tabular-nums">
+          ₹200 <span className="text-[#C2410C]">Welcome Bonus</span>
         </h2>
 
         {/* Hindi subtitle */}
-        <p className="mt-1 text-xs text-slate-500 leading-snug">
+        <p className="relative mt-1.5 text-xs text-[#57534E] leading-snug">
           Register करें और पाएं{" "}
-          <span className="text-slate-700 font-semibold">₹200 तक का Welcome Bonus</span>
+          <span className="text-[#9A3412] font-bold">₹200 तक का Free Welcome Bonus</span>
         </p>
+
+        {/* Endowed Progress 4-Day Strip: Day 1 immediately unlocked on signup */}
+        <div className="relative mt-3 grid grid-cols-4 gap-1.5">
+          {[1, 2, 3, 4].map((day) => {
+            const isFirst = day === 1
+            return (
+              <div
+                key={day}
+                className={
+                  isFirst
+                    ? "rounded-xl bg-white/95 ring-1 ring-[#EA580C]/45 px-2 py-1.5 text-center shadow-2xs"
+                    : "rounded-xl bg-white/55 ring-1 ring-[#FDBA74]/45 px-2 py-1.5 text-center"
+                }
+              >
+                <div className="flex items-center justify-center gap-1">
+                  {isFirst ? (
+                    <ZapIcon className="size-2.5 text-[#EA580C] fill-[#EA580C]" />
+                  ) : (
+                    <LockIcon className="size-2.5 text-[#A8A29E]" />
+                  )}
+                  <span
+                    className={
+                      isFirst
+                        ? "text-[9px] font-bold text-[#9A3412]"
+                        : "text-[9px] font-semibold text-[#78716C]"
+                    }
+                  >
+                    Day {day}
+                  </span>
+                </div>
+                <p
+                  className={
+                    isFirst
+                      ? "text-xs font-extrabold text-[#C2410C] tabular-nums mt-0.5"
+                      : "text-xs font-bold text-[#78716C] tabular-nums mt-0.5"
+                  }
+                >
+                  ₹50
+                </p>
+              </div>
+            )
+          })}
+        </div>
       </div>
 
       {/* ── PAYOUT CHANNELS ROW ── */}
       <div className="flex items-center justify-between px-1">
-        <div className="flex items-center gap-1 text-[10px] text-slate-400">
-          <ShieldCheckIcon className="size-3 text-emerald-500" />
-          <span className="font-medium">Payouts via</span>
+        <div className="flex items-center gap-1 text-[10px] text-slate-500">
+          <ShieldCheckIcon className="size-3 text-emerald-600" />
+          <span className="font-medium">Direct Bank / UPI Payouts</span>
         </div>
         <SupportedPaymentBadges />
       </div>
@@ -113,10 +162,10 @@ export function WelcomeBonusBanner({
         <button
           type="button"
           onClick={onSwitchToRegister}
-          className="w-full rounded-xl bg-amber-500 hover:bg-amber-600 py-2.5 text-xs font-bold text-white shadow-sm transition-colors flex items-center justify-center gap-1 cursor-pointer active:scale-[0.98]"
+          className="w-full rounded-xl bg-gradient-to-r from-[#EA580C] to-[#C2410C] py-2.5 text-xs font-bold text-white shadow-[0_6px_16px_-4px_rgba(234,88,12,0.4)] transition-all flex items-center justify-center gap-1.5 cursor-pointer hover:brightness-105 active:scale-[0.98]"
         >
-          <span>Claim ₹200 Bonus</span>
-          <ArrowRightIcon className="size-3.5" strokeWidth={2.5} />
+          <span>Unlock ₹200 Welcome Bonus Free</span>
+          <ArrowRightIcon className="size-3.5" strokeWidth={2.4} />
         </button>
       )}
     </div>

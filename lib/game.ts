@@ -38,10 +38,10 @@ export const PLANS: Plan[] = [
     id: "solar_300",
     name: "Solar Starter 300 – Daily Income",
     tag: "Sabse Popular",
-    blurb: "Har din ₹40 direct wallet me paye! Bas ₹300 lagao aur pure 60 din tak ₹2,400 kamao.",
+    blurb: "Har din ₹40 direct wallet me paye! Bas ₹300 lagao aur pure 30 din tak ₹1,200 kamao.",
     cost: 300,
     perDay: 40,
-    days: 60,
+    days: 30,
     category: "normal",
     limit: "Limit 0/10",
     image: "/dairymilk/product.png",
@@ -50,10 +50,10 @@ export const PLANS: Plan[] = [
     id: "solar_1000",
     name: "Solar Pro Grid 1000 – Daily Income",
     tag: "High Demand",
-    blurb: "Har din ₹150 ki pakki daily income. 75 din me pure ₹11,250 ka guaranteed munafa.",
+    blurb: "Har din ₹150 ki pakki daily income. 30 din me pure ₹4,500 ka guaranteed munafa.",
     cost: 1000,
     perDay: 150,
-    days: 75,
+    days: 30,
     category: "normal",
     limit: "Limit 0/10",
     image: "/dairymilk/solar_panel.jpg",
@@ -62,10 +62,10 @@ export const PLANS: Plan[] = [
     id: "solar_2000",
     name: "Solar Mega Station 2000 – Daily Income",
     tag: "Bumper Kamaai",
-    blurb: "Har subah ₹330 automatic payout! 75 din me ₹24,750 ka solid return.",
+    blurb: "Har subah ₹330 automatic payout! 30 din me ₹9,900 ka solid return.",
     cost: 2000,
     perDay: 330,
-    days: 75,
+    days: 30,
     category: "normal",
     limit: "Limit 0/10",
     image: "/dairymilk/product.png",
@@ -74,10 +74,10 @@ export const PLANS: Plan[] = [
     id: "solar_10000",
     name: "Solar Industrial Plant – Super VIP",
     tag: "Super VIP",
-    blurb: "Bade investors ki pehli pasand! Har din ₹1,900 income, 90 din me pure ₹1,71,000.",
+    blurb: "Bade investors ki pehli pasand! Har din ₹1,900 income, 30 din me pure ₹57,000.",
     cost: 10000,
     perDay: 1900,
-    days: 90,
+    days: 30,
     category: "vip",
     limit: "Limit 0/10",
     image: "/dairymilk/solar_panel.jpg",
@@ -86,10 +86,10 @@ export const PLANS: Plan[] = [
     id: "solar_50000",
     name: "Solar Megawatt Farm – Royal VIP",
     tag: "Royal King",
-    blurb: "Industrial Solar Farm ownership! Har din ₹6,000 direct bank withdrawal. 120 din me ₹7.2 Lakh ka bumper return.",
+    blurb: "Industrial Solar Farm ownership! Har din ₹6,000 direct bank withdrawal. 30 din me ₹1,80,000 ka bumper return.",
     cost: 50000,
     perDay: 6000,
-    days: 120,
+    days: 30,
     category: "vip",
     limit: "Limit 0/10",
     image: "/dairymilk/bannerr.png",
@@ -280,7 +280,7 @@ const credit = (s: State, entry: Entry): State => ({
  * Daily claim action:
  * STRICT RULES:
  * 1. Plan claim pays EXACTLY the plan's daily return (plan.perDay). Neither more nor less!
- * 2. Plan can only be claimed up to its full duration (plan.days, e.g. 75 days for 75-day plans).
+ * 2. Plan can only be claimed up to its full duration (plan.days, e.g. 30 days for 1-month plans).
  * 3. Free plan pays EXACTLY ₹50 for 4 days (₹200 total).
  */
 export function collect(s: State, now: number, onlyId?: string): State {

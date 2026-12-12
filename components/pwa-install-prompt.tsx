@@ -1,20 +1,20 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useEffect, useState, useRef } from "react"
 import Image from "next/image"
-import { DownloadIcon, XIcon, ShareIcon, PlusSquareIcon, CheckCircle2Icon, SparklesIcon } from "lucide-react"
+import gsap from "gsap"
+import { DownloadIcon, XIcon, ShareIcon, PlusSquareIcon } from "lucide-react"
 import { useInstall } from "@/lib/install"
 
 export function PwaInstallPrompt() {
   const { status, install } = useInstall()
   const [visible, setVisible] = useState(false)
   const [showGuide, setShowGuide] = useState(false)
+  const popupRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
-    // If already installed, never show
     if (status === "installed") return
 
-    // Check if dismissed recently (cooldown: 24h)
     try {
       const dismissed = localStorage.getItem("paisax_pwa_dismissed_at")
       if (dismissed) {
@@ -23,7 +23,6 @@ export function PwaInstallPrompt() {
       }
     } catch {}
 
-    // Pop up nicely after 2 seconds
     const timer = setTimeout(() => {
       setVisible(true)
     }, 2200)
@@ -31,12 +30,63 @@ export function PwaInstallPrompt() {
     return () => clearTimeout(timer)
   }, [status])
 
+  // GSAP smooth popup entrance
+  useEffect(() => {
+    if (!visible || !popupRef.current) return
+    const mm = gsap.matchMedia()
+    mm.add("(prefers-reduced-motion: no-preference)", () => {
+      gsap.fromTo(
+        popupRef.current,
+        { opacity: 0, y: 20, scale: 0.96 },
+        {
+          opacity: 1,
+          y: 0,
+          scale: 1,
+          duration: 0.42,
+          ease: "power3.out",
+          clearProps: "transform",
+        }
+      )
+    })
+    return () => mm.revert()
+  }, [visible, showGuide])
+
   const handleDismiss = () => {
-    setVisible(false)
-    setShowGuide(false)
-    try {
-      localStorage.setItem("paisax_pwa_dismissed_at", Date.now().toString())
-    } catch {}
+    const dismiss = () => {
+      setVisible(false)
+      setShowGuide(false)
+      try {
+        localStorage.setItem("paisax_pwa_dismissed_at", Date.now().toString())
+      } catch {}
+    }
+
+    if (!popupRef.current) {
+      dismiss()
+      return
+    }
+
+    const mm = gsap.matchMedia()
+    mm.add(
+      {
+        motion: "(prefers-reduced-motion: no-preference)",
+        reduced: "(prefers-reduced-motion: reduce)",
+      },
+      (ctx) => {
+        const { reduced } = ctx.conditions as { reduced: boolean }
+        if (reduced) {
+          dismiss()
+        } else {
+          gsap.to(popupRef.current, {
+            opacity: 0,
+            y: 14,
+            scale: 0.97,
+            duration: 0.22,
+            ease: "power2.in",
+            onComplete: dismiss,
+          })
+        }
+      }
+    )
   }
 
   const handleInstall = async () => {
@@ -53,121 +103,138 @@ export function PwaInstallPrompt() {
   if (!visible || status === "installed") return null
 
   return (
-    <div className="fixed bottom-20 left-3.5 right-3.5 sm:left-auto sm:right-6 sm:bottom-6 z-50 max-w-sm mx-auto sm:mx-0 animate-in fade-in slide-in-from-bottom-5 duration-300">
-      <div className="relative overflow-hidden rounded-2xl bg-[#14100b]/95 border border-amber-500/35 p-3.5 shadow-[0_18px_45px_rgba(0,0,0,0.9),0_0_25px_rgba(217,119,6,0.2)] backdrop-blur-xl">
-        
-        {/* Ambient golden glow behind card */}
-        <div className="absolute -top-10 -right-10 size-32 rounded-full bg-amber-500/12 blur-2xl pointer-events-none" />
-
-        {/* Close Button */}
-        <button
-          type="button"
-          onClick={handleDismiss}
-          aria-label="Close"
-          className="absolute top-2.5 right-2.5 flex size-6 items-center justify-center rounded-full text-zinc-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
-        >
-          <XIcon className="size-3.5" />
-        </button>
-
+    <div className="fixed bottom-20 inset-x-3.5 sm:inset-x-auto sm:right-6 sm:bottom-6 z-50 sm:w-[360px] mx-auto pointer-events-none">
+      <div
+        ref={popupRef}
+        role="dialog"
+        aria-label="Install PaisaX Solar App"
+        className={
+          showGuide
+            ? "pointer-events-auto relative rounded-[26px] bg-white/95 backdrop-blur-xl ring-1 ring-slate-200/90 p-4 shadow-[0_16px_40px_-10px_rgba(11,18,32,0.18)] text-slate-900"
+            : "pointer-events-auto relative rounded-full bg-white/95 backdrop-blur-xl ring-1 ring-slate-200/90 py-2 pl-2.5 pr-2.5 shadow-[0_14px_34px_-10px_rgba(11,18,32,0.18)] text-slate-900"
+        }
+      >
         {!showGuide ? (
-          /* Main Minimal Install Card */
-          <div className="flex items-center gap-3 pr-5">
-            {/* App Logo */}
-            <div className="relative size-12 shrink-0 rounded-xl overflow-hidden border border-amber-400/50 bg-[#0B0A08] shadow-[0_4px_14px_rgba(0,0,0,0.7),0_0_12px_rgba(217,119,6,0.3)] p-0.5">
+          /* Minimal Light Pill Popup */
+          <div className="flex items-center gap-2.5">
+            {/* Circular App Logo */}
+            <div className="relative size-10 shrink-0 rounded-full overflow-hidden ring-1 ring-slate-200 bg-[#0B1220]">
               <Image
                 src="/icon-192.png"
                 alt="PaisaX App Logo"
-                width={48}
-                height={48}
-                className="size-full object-cover rounded-lg"
+                width={40}
+                height={40}
+                className="size-full object-cover"
               />
             </div>
 
-            {/* App Details & CTA */}
+            {/* Minimal Copy */}
             <div className="flex-1 min-w-0">
-              <div className="flex items-center gap-1.5">
-                <h4 className="text-xs font-bold text-white tracking-tight truncate">PaisaX Solar</h4>
-                <span className="inline-flex items-center gap-0.5 rounded-full bg-emerald-500/15 px-1.5 py-0.5 text-[9px] font-semibold text-emerald-400 border border-emerald-500/20 shrink-0">
-                  <span className="size-1 rounded-full bg-emerald-400 animate-pulse" />
-                  App
-                </span>
-              </div>
-              <p className="text-[11px] text-zinc-400 leading-tight truncate mt-0.5">
-                Install app for 1-tap daily income
+              <p className="font-heading text-xs font-bold text-slate-900 tracking-tight truncate">
+                PaisaX Solar
               </p>
+              <p className="text-[11px] font-medium text-slate-500 truncate">
+                1-tap daily income app
+              </p>
+            </div>
 
-              <div className="mt-2 flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={handleInstall}
-                  className="flex items-center gap-1.5 rounded-lg bg-gradient-to-r from-amber-500 via-amber-600 to-amber-700 px-3 py-1.5 text-xs font-bold text-white shadow-md shadow-amber-600/30 active:scale-95 hover:opacity-95 transition-all cursor-pointer"
-                >
-                  <DownloadIcon className="size-3.5" strokeWidth={2.2} />
-                  <span>Install App</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={handleDismiss}
-                  className="text-[11px] font-medium text-zinc-400 hover:text-zinc-200 px-1 py-1 cursor-pointer transition-colors"
-                >
-                  Later
-                </button>
-              </div>
+            {/* Rounded Pill Actions */}
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={handleInstall}
+                className="inline-flex items-center gap-1 rounded-full bg-[#0B1220] hover:bg-[#16223A] px-3.5 py-2 text-[11px] font-bold text-white shadow-xs active:scale-95 transition-all cursor-pointer"
+              >
+                <DownloadIcon className="size-3.5 text-amber-400" strokeWidth={2.2} />
+                <span>Install</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleDismiss}
+                aria-label="Later"
+                className="inline-flex items-center justify-center rounded-full bg-slate-100 hover:bg-slate-200 px-2.5 py-2 text-[11px] font-semibold text-slate-600 active:scale-95 transition-all cursor-pointer"
+              >
+                Later
+              </button>
             </div>
           </div>
         ) : (
-          /* Step-by-Step Install Guide for iOS / Manual Browsers */
-          <div className="pr-4">
-            <div className="flex items-center gap-2 mb-2">
-              <div className="relative size-8 shrink-0 rounded-lg overflow-hidden border border-amber-400/40 bg-[#0B0A08]">
+          /* Clean Light Install Guide Popup */
+          <div>
+            <button
+              type="button"
+              onClick={handleDismiss}
+              aria-label="Close"
+              className="absolute top-3 right-3 flex size-7 items-center justify-center rounded-full bg-slate-100 text-slate-500 hover:text-slate-900 hover:bg-slate-200 transition-colors cursor-pointer"
+            >
+              <XIcon className="size-3.5" />
+            </button>
+
+            <div className="flex items-center gap-2.5 pr-8 mb-3">
+              <div className="relative size-9 shrink-0 rounded-full overflow-hidden ring-1 ring-slate-200 bg-[#0B1220]">
                 <Image
                   src="/icon-192.png"
                   alt="PaisaX App Logo"
-                  width={32}
-                  height={32}
-                  className="size-full object-cover rounded-md"
+                  width={36}
+                  height={36}
+                  className="size-full object-cover"
                 />
               </div>
               <div>
-                <h4 className="text-xs font-bold text-white">
-                  {status === "ios" ? "Install on iPhone / iPad" : "Add to Phone"}
+                <h4 className="font-heading text-xs font-bold text-slate-900">
+                  {status === "ios" ? "Install on iPhone / iPad" : "Add PaisaX to Home Screen"}
                 </h4>
-                <p className="text-[10px] text-zinc-400">Takes less than 5 seconds</p>
+                <p className="text-[11px] text-slate-500">Takes under 5 seconds</p>
               </div>
             </div>
 
-            <div className="rounded-xl bg-white/5 border border-white/10 p-2.5 text-[11px] text-zinc-300 space-y-2">
+            <div className="rounded-2xl bg-slate-50 ring-1 ring-slate-200/80 p-3 text-[11px] text-slate-700 space-y-2">
               {status === "ios" ? (
                 <>
                   <div className="flex items-center gap-2">
-                    <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-amber-500/20 text-amber-400 text-[10px] font-bold">1</span>
-                    <span>Tap the Safari <strong className="text-white">Share</strong> icon <ShareIcon className="inline size-3.5 text-sky-400 ml-0.5" /></span>
+                    <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-amber-100 text-amber-800 text-[10px] font-bold">
+                      1
+                    </span>
+                    <span>
+                      Tap Safari <strong className="text-slate-900">Share</strong>{" "}
+                      <ShareIcon className="inline size-3.5 text-sky-600 ml-0.5" />
+                    </span>
                   </div>
                   <div className="flex items-center gap-2">
-                    <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-amber-500/20 text-amber-400 text-[10px] font-bold">2</span>
-                    <span>Scroll down and tap <strong className="text-white">Add to Home Screen</strong> <PlusSquareIcon className="inline size-3.5 text-amber-400 ml-0.5" /></span>
+                    <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-amber-100 text-amber-800 text-[10px] font-bold">
+                      2
+                    </span>
+                    <span>
+                      Tap <strong className="text-slate-900">Add to Home Screen</strong>{" "}
+                      <PlusSquareIcon className="inline size-3.5 text-amber-600 ml-0.5" />
+                    </span>
                   </div>
                 </>
               ) : (
                 <div className="flex items-center gap-2">
-                  <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-amber-500/20 text-amber-400 text-[10px] font-bold">1</span>
-                  <span>Tap browser menu (⋮) and click <strong className="text-white">Install App</strong> or <strong className="text-white">Add to Home Screen</strong></span>
+                  <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-amber-100 text-amber-800 text-[10px] font-bold">
+                    1
+                  </span>
+                  <span>
+                    Open browser menu (⋮) and tap{" "}
+                    <strong className="text-slate-900">Install App</strong> or{" "}
+                    <strong className="text-slate-900">Add to Home Screen</strong>
+                  </span>
                 </div>
               )}
             </div>
 
-            <div className="mt-2.5 flex justify-end">
+            <div className="mt-3 flex justify-end">
               <button
                 type="button"
                 onClick={handleDismiss}
-                className="text-[11px] font-bold text-amber-400 hover:text-amber-300 cursor-pointer"
+                className="rounded-full bg-[#0B1220] hover:bg-[#16223A] px-4 py-1.5 text-[11px] font-bold text-white cursor-pointer active:scale-95 transition-all"
               >
                 Got it
               </button>
             </div>
           </div>
         )}
-
       </div>
     </div>
   )

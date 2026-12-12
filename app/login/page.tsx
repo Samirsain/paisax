@@ -1,9 +1,10 @@
 "use client"
 
 import { useRouter, useSearchParams } from "next/navigation"
-import { useEffect, useState, Suspense } from "react"
+import { useEffect, useState, useRef, Suspense } from "react"
 import Image from "next/image"
-import { ArrowRightIcon, EyeIcon, EyeOffIcon, LockIcon, PhoneIcon, UserIcon, GiftIcon, SunMediumIcon, SparklesIcon } from "lucide-react"
+import gsap from "gsap"
+import { ArrowRightIcon, EyeIcon, EyeOffIcon, LockIcon, PhoneIcon, UserIcon, GiftIcon } from "lucide-react"
 import { useAuth } from "@/lib/auth"
 import { WelcomeBonusBanner } from "@/components/welcome-bonus-banner"
 
@@ -37,7 +38,7 @@ const TRAIL_GOLD_DUST = [
 function AuthForm() {
 
   const searchParams = useSearchParams()
-  const initialTab = searchParams.get("tab") === "register" ? "register" : "login"
+  const initialTab = searchParams.get("tab") === "login" ? "login" : "register"
   const inviteParam = searchParams.get("invite") || searchParams.get("ref") || ""
 
   const { user, ready, login, signup } = useAuth()
@@ -48,22 +49,38 @@ function AuthForm() {
   const [pass, setPass] = useState("")
   const [confirmPass, setConfirmPass] = useState("")
   const [name, setName] = useState("")
-  const [inviteCode, setInviteCode] = useState(inviteParam)
+  const [inviteCode, setInviteCode] = useState(() => {
+    if (inviteParam) return inviteParam
+    if (typeof window !== "undefined") {
+      try {
+        return sessionStorage.getItem("paisax_invite_code") || ""
+      } catch {}
+    }
+    return ""
+  })
   const [showPass, setShowPass] = useState(false)
   const [error, setError] = useState("")
   const [loading, setLoading] = useState(false)
+  const cardRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    if (!cardRef.current) return
+    const mm = gsap.matchMedia()
+    mm.add("(prefers-reduced-motion: no-preference)", () => {
+      gsap.fromTo(
+        cardRef.current,
+        { opacity: 0, y: 18 },
+        { opacity: 1, y: 0, duration: 0.5, ease: "power3.out", clearProps: "transform" }
+      )
+    })
+    return () => mm.revert()
+  }, [])
 
   // Remember referral code in session storage if user visits via invite link
   useEffect(() => {
     if (inviteParam) {
-      setInviteCode(inviteParam)
       try {
         sessionStorage.setItem("paisax_invite_code", inviteParam)
-      } catch {}
-    } else {
-      try {
-        const stored = sessionStorage.getItem("paisax_invite_code")
-        if (stored) setInviteCode(stored)
       } catch {}
     }
   }, [inviteParam])
@@ -342,7 +359,10 @@ function AuthForm() {
       </div>
 
       {/* Main Form Container */}
-      <div className="relative -mt-16 w-full max-w-[400px] px-3 sm:px-4 z-10">
+      <div
+        ref={cardRef}
+        className="relative -mt-16 w-full max-w-[400px] px-3 sm:px-4 z-10"
+      >
         
         {/* Floating circular Solar logo badge matching logo.png */}
         <div className="absolute -top-12 left-1/2 -translate-x-1/2 z-20">
@@ -360,35 +380,31 @@ function AuthForm() {
         {/* Form Card */}
         <div className="relative rounded-[32px] bg-white px-5 sm:px-6 pt-14 pb-7 shadow-[0_25px_60px_-12px_rgba(0,0,0,0.92),0_0_40px_rgba(213,163,61,0.12)] border border-[#D5A33D]/20">
           
-          {/* Tabs: Login / Register with golden underline indicator */}
-          <div className="flex items-center justify-around border-b border-amber-100 pb-3 mb-6">
-            <button
-              type="button"
-              onClick={() => { setTab("login"); setError("") }}
-              className="relative px-4 pb-2 transition-colors cursor-pointer"
-            >
-              <span className={`text-lg font-extrabold ${tab === "login" ? "text-amber-800" : "text-slate-400"}`}>
-                Login
-              </span>
-              {tab === "login" && (
-                <div className="absolute bottom-0 left-1/2 -translate-x-1/2 h-[3.5px] w-16 bg-gradient-to-r from-amber-500 to-amber-600 rounded-full">
-                  <span className="absolute -right-1 -top-[2px] size-2 rounded-full bg-amber-600" />
-                </div>
-              )}
-            </button>
-
+          {/* Tabs: Register (default) / Login */}
+          <div className="flex items-center justify-around border-b border-amber-100 pb-3 mb-5">
             <button
               type="button"
               onClick={() => { setTab("register"); setError("") }}
               className="relative px-4 pb-2 transition-colors cursor-pointer"
             >
-              <span className={`text-lg font-extrabold ${tab === "register" ? "text-amber-800" : "text-slate-400"}`}>
+              <span className={`font-heading text-lg font-extrabold ${tab === "register" ? "text-slate-900" : "text-slate-400"}`}>
                 Register
               </span>
               {tab === "register" && (
-                <div className="absolute bottom-0 left-1/2 -translate-x-1/2 h-[3.5px] w-16 bg-gradient-to-r from-amber-500 to-amber-600 rounded-full">
-                  <span className="absolute -right-1 -top-[2px] size-2 rounded-full bg-amber-600" />
-                </div>
+                <div className="absolute bottom-0 left-1/2 -translate-x-1/2 h-[3px] w-16 bg-amber-500 rounded-full" />
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => { setTab("login"); setError("") }}
+              className="relative px-4 pb-2 transition-colors cursor-pointer"
+            >
+              <span className={`font-heading text-lg font-extrabold ${tab === "login" ? "text-slate-900" : "text-slate-400"}`}>
+                Login
+              </span>
+              {tab === "login" && (
+                <div className="absolute bottom-0 left-1/2 -translate-x-1/2 h-[3px] w-16 bg-amber-500 rounded-full" />
               )}
             </button>
           </div>
@@ -401,9 +417,13 @@ function AuthForm() {
           )}
 
           {tab === "login" ? (
-            /* Login Form */
+            /* Login Form with ₹200 Welcome Bonus on Top */
             <form onSubmit={handleLogin} className="flex flex-col gap-4">
-              
+              <WelcomeBonusBanner
+                variant="teaser"
+                onSwitchToRegister={() => { setTab("register"); setError("") }}
+              />
+
               {/* Phone input */}
               <div className="flex items-center rounded-full border border-amber-200/80 px-3.5 py-1.5 bg-[#fffdfa] focus-within:border-amber-500 focus-within:ring-2 focus-within:ring-amber-500/10 transition-all">
                 <span className="flex size-9 items-center justify-center rounded-full bg-amber-100 text-amber-700 shrink-0">
@@ -459,24 +479,17 @@ function AuthForm() {
               </button>
 
               {/* Don't have an account link */}
-              <div className="mt-3 flex items-center justify-center gap-1.5 text-xs font-semibold text-amber-700">
+              <div className="mt-2 flex items-center justify-center gap-1.5 text-xs font-semibold text-amber-700">
                 <span className="tracking-tighter">▪▪</span>
                 <button
                   type="button"
                   onClick={() => { setTab("register"); setError("") }}
                   className="hover:underline cursor-pointer font-bold"
                 >
-                  Don't have an account? <span className="underline">Register</span>
+                  Don&apos;t have an account? <span className="underline">Register</span>
                 </button>
                 <span className="tracking-tighter">▪▪</span>
               </div>
-
-              {/* ── ATTRACTIVE ₹200 WELCOME BONUS TEASER ON LOGIN TAB ── */}
-              <WelcomeBonusBanner
-                variant="teaser"
-                onSwitchToRegister={() => { setTab("register"); setError("") }}
-                className="mt-3"
-              />
             </form>
           ) : (
             /* Register Form with ₹200 Free Welcome Bonus Banner & Paytm / PhonePe Logos */
@@ -579,13 +592,26 @@ function AuthForm() {
               <button
                 type="submit"
                 disabled={loading}
-                className="mt-1 flex w-full items-center justify-between rounded-full bg-gradient-to-r from-amber-500 via-amber-600 to-amber-700 py-3 pl-6 pr-3 text-base font-extrabold text-white shadow-xl shadow-amber-500/30 transition-all hover:opacity-95 active:scale-[0.98] disabled:opacity-70 cursor-pointer"
+                className="mt-1 flex w-full items-center justify-between rounded-full bg-gradient-to-r from-[#EA580C] via-[#D97706] to-[#B45309] py-3 pl-6 pr-3 text-base font-extrabold text-white shadow-xl shadow-amber-500/25 transition-all hover:brightness-105 active:scale-[0.98] disabled:opacity-70 cursor-pointer"
               >
-                <span>{loading ? "Creating account…" : "Register & Claim ₹200 Bonus"}</span>
-                <span className="flex size-8.5 items-center justify-center rounded-full bg-white text-amber-700 shadow-sm">
+                <span>{loading ? "Creating account…" : "Register & Unlock ₹200 Bonus"}</span>
+                <span className="flex size-8.5 items-center justify-center rounded-full bg-white text-[#C2410C] shadow-sm">
                   <ArrowRightIcon className="size-4.5" strokeWidth={2.5} />
                 </span>
               </button>
+
+              {/* Micro trust bar */}
+              <div className="mt-1 grid grid-cols-3 gap-1.5 text-center text-[10px] font-semibold text-slate-500">
+                <span className="rounded-lg bg-slate-50 py-1.5 px-1 ring-1 ring-slate-200/70">
+                  Day 1 Ready
+                </span>
+                <span className="rounded-lg bg-slate-50 py-1.5 px-1 ring-1 ring-slate-200/70">
+                  30-Day Plans
+                </span>
+                <span className="rounded-lg bg-slate-50 py-1.5 px-1 ring-1 ring-slate-200/70">
+                  Instant IMPS
+                </span>
+              </div>
 
               {/* Already have an account link */}
               <div className="mt-2 flex items-center justify-center gap-1.5 text-xs font-semibold text-amber-700">

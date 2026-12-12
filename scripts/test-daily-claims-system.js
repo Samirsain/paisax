@@ -1,5 +1,6 @@
 const postgres = require('postgres');
 const crypto = require('crypto');
+require('dotenv').config({ path: 'c:/Users/Sai/Desktop/digi/steady/.env.local' });
 const db = postgres(process.env.DATABASE_URL, { ssl: 'require' });
 
 const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
@@ -30,7 +31,7 @@ function dayOf(t = Date.now()) {
 
 const PLANS = {
   free: { id: "free", name: "Free Solar Trial Plan (₹0)", perDay: 50, days: 4 },
-  solar_300: { id: "solar_300", name: "Solar Starter 300 – Daily Income", perDay: 40, days: 60 }
+  solar_300: { id: "solar_300", name: "Solar Starter 300 – Daily Income", perDay: 40, days: 30 }
 };
 
 async function executeClaimTx(uid, planInstanceId, fakeNow = Date.now()) {

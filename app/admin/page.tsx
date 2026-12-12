@@ -1485,7 +1485,7 @@ export default function AdminPage() {
                                     </span>
                                   </div>
                                   <p className="text-[10px] text-slate-400">
-                                    {p.days || 60} Days Plan • Return: ₹{(p.totalReturn || (p.perDay * (p.days || 60))).toLocaleString("en-IN")}
+                                    {p.days || 30} Days Plan • Return: ₹{(p.totalReturn || (p.perDay * (p.days || 30))).toLocaleString("en-IN")}
                                   </p>
                                 </div>
                                 <span className="rounded-lg bg-emerald-500/20 border border-emerald-500/40 px-2.5 py-0.5 text-xs font-black text-emerald-300 font-mono shrink-0">
@@ -1498,7 +1498,7 @@ export default function AdminPage() {
                                   Daily: ₹{p.perDay} / day
                                 </span>
                                 <span className="font-mono text-slate-400 text-[10px]">
-                                  Day {p.claimed} / {p.days || 60}
+                                  Day {p.claimed} / {p.days || 30}
                                 </span>
                               </div>
 
@@ -3244,7 +3244,7 @@ export default function AdminPage() {
                           </span>
                         </div>
                         <p className="text-[11px] text-slate-400 mt-0.5">
-                          Cost: ₹{p.cost} · Daily: ₹{p.perDay}/day · Days: {p.claimed}/{p.days || 60}
+                          Cost: ₹{p.cost} · Daily: ₹{p.perDay}/day · Days: {p.claimed}/{p.days || 30}
                         </p>
                       </div>
 

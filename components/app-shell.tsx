@@ -4,6 +4,7 @@ import Link from "next/link"
 import Image from "next/image"
 import { usePathname, useRouter } from "next/navigation"
 import { useEffect } from "react"
+import { MotionConfig } from "motion/react"
 import { ChevronLeftIcon, HouseIcon, TrendingUpIcon, UsersIcon, UserIcon, SendIcon } from "lucide-react"
 import "@/lib/install" // starts listening for the install prompt as early as possible
 import { avatarOf, useAuth } from "@/lib/auth"
@@ -22,7 +23,7 @@ const TABS = [
 const SUB_PAGES: Record<string, string> = { "/profile": "Profile", "/refer": "Team & Refer", "/wallet/withdraw": "Withdrawal", "/wallet": "Recharge & Wallet" }
 
 /** These routes are public — auth guard won't redirect here. */
-const PUBLIC_PATHS = new Set(["/login", "/signup"])
+const PUBLIC_PATHS = new Set(["/login", "/signup", "/register"])
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const path = usePathname()
@@ -49,14 +50,22 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   }, [])
 
   // On public or admin pages render bare (no shell chrome)
-  if (isPublic || isAdmin) return <>{children}<PwaInstallPrompt /></>
+  if (isPublic || isAdmin) {
+    return (
+      <MotionConfig reducedMotion="user">
+        {children}
+        <PwaInstallPrompt />
+      </MotionConfig>
+    )
+  }
 
   // While auth is loading, show nothing (avoids flash)
   if (!ready || !user) return null
 
   return (
-    <div className="relative mx-auto flex min-h-dvh w-full max-w-md flex-col bg-[#faf8f4] md:shadow-[0_0_0_1px_#fde68a,0_24px_64px_-24px_rgba(217,119,6,0.18)]">
-      <header className="sticky top-0 z-40 border-b border-amber-100 bg-white/95 backdrop-blur-md pt-[env(safe-area-inset-top)]">
+    <MotionConfig reducedMotion="user">
+    <div className="relative mx-auto flex min-h-dvh w-full max-w-md flex-col bg-[#f6f5f0] md:shadow-[0_0_0_1px_rgba(11,18,32,0.07),0_24px_64px_-24px_rgba(11,18,32,0.16)]">
+      <header className="sticky top-0 z-40 border-b border-slate-200/80 bg-white/90 backdrop-blur-md pt-[env(safe-area-inset-top)]">
         <div className="relative flex h-14 items-center justify-between px-4">
           {title ? (
             <div className="flex items-center gap-1">
@@ -105,10 +114,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
       <main className="flex-1 px-3.5 pt-3 pb-[calc(5.5rem+env(safe-area-inset-bottom))]">{children}</main>
 
-      {/* ONE SINGLE FIXED BOTTOM NAVBAR IN SOLAR YELLOW */}
+      {/* ONE SINGLE FIXED BOTTOM NAVBAR */}
       <nav
         aria-label="Main"
-        className="fixed inset-x-0 bottom-0 z-40 mx-auto max-w-md bg-white/95 pb-[env(safe-area-inset-bottom)] border-t border-amber-100 shadow-[0_-4px_24px_rgba(217,119,6,0.08)] backdrop-blur-xl"
+        className="fixed inset-x-0 bottom-0 z-40 mx-auto max-w-md bg-white/95 pb-[env(safe-area-inset-bottom)] border-t border-slate-200/80 shadow-[0_-4px_24px_rgba(11,18,32,0.06)] backdrop-blur-xl"
       >
         <ul className="grid h-16 grid-cols-5 items-center">
           {TABS.map(({ href, label, icon: Icon, isCenter }) => {
@@ -162,5 +171,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       </nav>
       <PwaInstallPrompt />
     </div>
+    </MotionConfig>
   )
 }

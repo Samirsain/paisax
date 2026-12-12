@@ -18,14 +18,14 @@ import {
 
 const t0 = new Date(2026, 9, 21, 9).getTime()
 
-test("a new plan pays at once, then once per calendar day, and finishes after 60 days", () => {
+test("a new plan pays at once, then once per calendar day, and finishes after 30 days", () => {
   let s = buy({ ...newPlayer("Asha", t0), coins: 500 }, "solar_300", t0)
   assert.equal(s.coins, 200)
   s = collect(s, t0)
   assert.equal(s.coins, 200 + 40)
   assert.throws(() => collect(s, t0 + 3_600_000), /Nothing to collect/) // same day, plan not due
-  for (let d = 1; d < 60; d++) s = collect(s, t0 + d * DAY_MS)
-  assert.equal(s.owned[0].claimed, 60)
+  for (let d = 1; d < 30; d++) s = collect(s, t0 + d * DAY_MS)
+  assert.equal(s.owned[0].claimed, 30)
   assert.equal(cantBuy(s, "solar_300"), null) // finished, so it can be bought again
 })
 
