@@ -50,8 +50,9 @@ export function DailyClaimCard() {
     return () => clearInterval(timer)
   }, [])
 
-  const activePlans = active(state)
-  const duePlans = ready(state, now)
+  // DailyClaimCard handles paid 30-day plans; WelcomeBonusCard above handles the ₹200 free plan
+  const activePlans = active(state).filter((o) => o.planId !== "free")
+  const duePlans = ready(state, now).filter((o) => o.planId !== "free")
   const dueCoins = duePlans.reduce((sum, o) => sum + getPlan(o.planId).perDay, 0)
   const totalDailyIncome = activePlans.reduce(
     (sum, o) => sum + getPlan(o.planId).perDay,

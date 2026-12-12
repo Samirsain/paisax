@@ -1,6 +1,7 @@
 "use client"
 
 import { createContext, useContext, useEffect, useState } from "react"
+import { resetLocalState } from "@/lib/store"
 
 export interface AuthUser {
   id: string
@@ -47,6 +48,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     })
     const data = await res.json()
     if (!res.ok) return data.error ?? "Signup failed"
+    resetLocalState()
     setUser(data)
     return null
   }
@@ -59,12 +61,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     })
     const data = await res.json()
     if (!res.ok) return data.error ?? "Login failed"
+    resetLocalState()
     setUser(data)
     return null
   }
 
   async function logout(): Promise<void> {
     await fetch("/api/auth/logout", { method: "POST" })
+    resetLocalState()
     setUser(null)
   }
 

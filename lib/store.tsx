@@ -92,8 +92,19 @@ function earn(fn: (s: State, now: number) => State) {
   return after.coins - before.coins
 }
 
+/** Clears cached browser game state on account switch (signup/login/logout). */
+export function resetLocalState() {
+  state = null
+  levelUp = null
+  try {
+    localStorage.removeItem(KEY)
+    localStorage.removeItem("paisax:v1")
+    localStorage.removeItem("paisax_state")
+  } catch {}
+  emit()
+}
+
 /** Synchronizes client state with the database (pending orders & backup) */
-let syncInitialized = false
 export async function syncWithServer() {
   if (typeof window === "undefined") return
   try {
@@ -101,10 +112,9 @@ export async function syncWithServer() {
     if (!res.ok) return
     const data = await res.json()
     if (!data.authenticated) {
-      // If server says force logout, clear local storage and redirect to login
       if (data.forceLogout) {
+        resetLocalState()
         try {
-          localStorage.removeItem("paisax_state")
           localStorage.removeItem("paisax_saved_bank")
         } catch {}
         window.location.href = "/login"
@@ -114,9 +124,10 @@ export async function syncWithServer() {
 
     const currentState = getState()
     let updated = false
+    let clientNeedsSave = false
     let nextState = { ...currentState }
 
-    // If server has a saved state, merge serverState cleanly:
+    // If server has a saved state, hydrate cleanly from server truth:
     if (data.serverState && typeof data.serverState === "object") {
       const srv = data.serverState
 
@@ -130,91 +141,43 @@ export async function syncWithServer() {
         updated = true
       }
 
-      // 2. Sync server history (commissions, gift cards, recharge, withdrawals)
+      // 2. Notify user about newly arrived server-side credits
       if (Array.isArray(srv.history)) {
-        const clientHistIds = new Set(nextState.history.map((h: any) => h?.id))
-        const newServerEntries = srv.history.filter((h: any) => h && !clientHistIds.has(h.id))
-        if (newServerEntries.length > 0) {
-          nextState.history = [...newServerEntries, ...nextState.history]
-          updated = true
-          // Notify user about new server-side credits (commissions, gift cards)
-          for (const entry of newServerEntries) {
-            if (entry.coins > 0 && (entry.kind === "commission" || entry.kind === "giftcard" || entry.kind === "welcome")) {
-              const reason = entry.kind === "commission" ? "Referral Commission" 
-                : entry.kind === "giftcard" ? "Gift Card Redeemed"
+        const clientHistIds = new Set(nextState.history.map((h) => h?.id))
+        const newServerEntries = srv.history.filter(
+          (h: game.Entry) => Boolean(h && h.id && !clientHistIds.has(h.id))
+        )
+        for (const entry of newServerEntries) {
+          if (entry.coins > 0 && (entry.kind === "commission" || entry.kind === "giftcard" || entry.kind === "welcome")) {
+            const reason =
+              entry.kind === "commission"
+                ? "Referral Commission"
+                : entry.kind === "giftcard"
+                ? "Gift Card Redeemed"
                 : "Wallet Recharge"
-              notifyWalletCredit(entry.coins, reason)
-            }
+            notifyWalletCredit(entry.coins, reason)
           }
         }
       }
 
-      // 3. Sync coins and lifetime: Server ledger is authoritative for wallet balance
+      // 3. Server ledger is authoritative for wallet balance, owned plans, and history
       const srvCoins = Number(srv.coins)
       const srvLifetime = Number(srv.lifetime) || 0
+      const serverOwnedList = game.sanitizeOwned(Array.isArray(srv.owned) ? srv.owned : [])
+      const srvHistory = Array.isArray(srv.history) ? srv.history : []
 
-      if (!isNaN(srvCoins) && nextState.coins !== srvCoins) {
-        nextState.coins = srvCoins
-        updated = true
+      nextState = {
+        ...nextState,
+        name: data.user?.name || srv.name || nextState.name,
+        coins: !isNaN(srvCoins) ? srvCoins : 0,
+        lifetime: srvLifetime,
+        streak: Number(srv.streak) || 0,
+        bestStreak: Number(srv.bestStreak) || 0,
+        inviteCode: data.user?.inviteCode || srv.inviteCode || nextState.inviteCode,
+        owned: serverOwnedList,
+        history: srvHistory,
       }
-      if (srvLifetime > nextState.lifetime) {
-        nextState.lifetime = srvLifetime
-        updated = true
-      }
-
-      // 4. Initial or default player hydration
-      if (
-        currentState.name === "Player" ||
-        currentState.name === "Rahul" ||
-        currentState.coins === 775 ||
-        Array.isArray(srv.owned)
-      ) {
-        // Merge server-owned plans with local state owned plans so newly added plans are never lost
-        const serverOwnedList = Array.isArray(srv.owned) ? srv.owned : []
-        const currentOwnedList = Array.isArray(currentState.owned) ? currentState.owned : []
-        const ownedMap = new Map<string, any>()
-        for (const so of serverOwnedList) {
-          const key = so.id || so.planId
-          const co = currentOwnedList.find((c: any) => (c.id && c.id === so.id) || (!c.id && c.planId === so.planId))
-          ownedMap.set(key, {
-            ...so,
-            claimed: Math.max(Number(so.claimed) || 0, Number(co?.claimed) || 0),
-            lastClaimAt: Math.max(Number(so.lastClaimAt) || 0, Number(co?.lastClaimAt) || 0) || null,
-            status: so.status || co?.status || "active",
-          })
-        }
-        for (const co of currentOwnedList) {
-          const key = co.id || co.planId
-          if (!ownedMap.has(key)) {
-            ownedMap.set(key, co)
-          }
-        }
-
-        // Merge history preserving both server and local unique entries
-        const srvHistory = Array.isArray(srv.history) ? srv.history : []
-        const localHistory = Array.isArray(currentState.history) ? currentState.history : []
-        const histMap = new Map<string, any>()
-        for (const h of srvHistory) {
-          if (h?.id) histMap.set(h.id, h)
-        }
-        for (const h of localHistory) {
-          if (h?.id && !histMap.has(h.id)) histMap.set(h.id, h)
-        }
-        const mergedHist = Array.from(histMap.values()).sort((a, b) => (Number(b?.at) || 0) - (Number(a?.at) || 0))
-
-        nextState = {
-          ...nextState,
-          name: data.user?.name || srv.name || nextState.name,
-          coins: !isNaN(srvCoins) ? srvCoins : 0,
-          lifetime: srvLifetime,
-          streak: Number(srv.streak) || 0,
-          bestStreak: Number(srv.bestStreak) || 0,
-          inviteCode: data.user?.inviteCode || srv.inviteCode || nextState.inviteCode,
-          owned: Array.from(ownedMap.values()),
-          history: mergedHist,
-        }
-        updated = true
-      }
+      updated = true
     }
 
     // Check confirmed paid orders from database and activate them if missing
@@ -234,6 +197,7 @@ export async function syncWithServer() {
               ],
             }
             updated = true
+            clientNeedsSave = true
           }
         } else {
           const alreadyHasOrder = nextState.owned.some(
@@ -243,6 +207,7 @@ export async function syncWithServer() {
             const boughtTime = order.createdAt ? new Date(order.createdAt).getTime() : Date.now()
             nextState = game.activatePlan(nextState, order.planId as PlanId, boughtTime, order.orderId)
             updated = true
+            clientNeedsSave = true
           }
         }
       }
@@ -252,12 +217,13 @@ export async function syncWithServer() {
       commit(() => nextState)
     }
 
-    // Persist finalized state to database
-    fetch("/api/game/sync", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ state: nextState }),
-    }).catch(() => {})
+    if (clientNeedsSave) {
+      fetch("/api/game/sync", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ state: nextState }),
+      }).catch(() => {})
+    }
   } catch {
     // Graceful offline fallback
   }

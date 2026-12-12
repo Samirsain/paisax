@@ -2,6 +2,7 @@ import { type NextRequest, NextResponse } from "next/server"
 import { cookies } from "next/headers"
 import { db } from "@/lib/db"
 import { AeropayService } from "@/lib/aeropay"
+import { sanitizeOwned } from "@/lib/game"
 import { creditOrderToUser, parseGameState } from "@/lib/order-credit"
 import { getUserWalletSummary } from "@/lib/wallet-ledger"
 
@@ -116,13 +117,15 @@ export async function GET() {
       }
     }
 
-    // Strip any paid plans from owned that are NOT backed by a real DB order
+    // Strip any paid plans from owned that are NOT backed by a real DB order, and enforce max 1 free plan
     const beforeCount = serverState.owned.length
-    serverState.owned = serverState.owned.filter((o: any) => {
-      if (!o || !o.planId) return false
-      if (o.planId === "free") return true
-      return confirmedOrderIds.has(o.id) || confirmedPlanIds.has(o.planId)
-    })
+    serverState.owned = sanitizeOwned(
+      serverState.owned.filter((o: any) => {
+        if (!o || !o.planId) return false
+        if (o.planId === "free") return true
+        return confirmedOrderIds.has(o.id) || confirmedPlanIds.has(o.planId)
+      })
+    )
     if (serverState.owned.length !== beforeCount) {
       stateModified = true
     }
@@ -247,6 +250,25 @@ export async function GET() {
         }
       }
 
+      // Remove unverified/duplicate claim history entries that are not backed by daily_claims
+      const dbClaimIdSet = new Set(claims.map((cl: any) => cl.id))
+      const beforeHistLen = serverState.history.length
+      const seenHistIds = new Set<string>()
+      serverState.history = serverState.history.filter((h: any) => {
+        if (!h) return false
+        if (h.kind === "claim") {
+          if (!h.id || !dbClaimIdSet.has(h.id)) return false
+        }
+        if (h.id) {
+          if (seenHistIds.has(h.id)) return false
+          seenHistIds.add(h.id)
+        }
+        return true
+      })
+      if (serverState.history.length !== beforeHistLen) {
+        stateModified = true
+      }
+
       // Ensure every daily claim exists in serverState.history
       for (const cl of claims) {
         const claimHistId = cl.id
@@ -347,9 +369,11 @@ export async function POST(req: NextRequest) {
       return confirmedOrderIds.has(o.id) || confirmedPlanIds.has(o.planId)
     })
 
+    // Never let client add a second free plan
+    const serverHasFree = serverOwned.some((o: any) => o.planId === "free")
     const clientOwned = rawOwned.filter((o: any) => {
       if (!o || typeof o !== "object" || !o.planId) return false
-      if (o.planId === "free") return true
+      if (o.planId === "free") return !serverHasFree
       return confirmedOrderIds.has(o.id) || confirmedPlanIds.has(o.planId)
     })
 
@@ -395,31 +419,27 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    const sanitizedOwned = Array.from(ownedMap.values())
+    const sanitizedOwned = sanitizeOwned(Array.from(ownedMap.values()))
 
-    // 4. Merge history to ensure server-side commissions, gift cards, claims, and withdrawals are never lost
-    const clientHistory = Array.isArray(state.history) ? state.history : []
+    // 4. Keep server-authoritative history and only accept non-credit local entries with valid IDs
     const serverHistory = Array.isArray(currentServerState.history) ? currentServerState.history : []
-    const clientHistoryIds = new Set(clientHistory.map((h: any) => h?.id))
+    const dbClaimIdSet = new Set(dbClaims.map((cl: any) => cl.id))
+    const seenIds = new Set<string>()
 
-    const preservedServerEntries = serverHistory.filter(
-      (sh: any) =>
-        sh &&
-        !clientHistoryIds.has(sh.id) &&
-        (sh.kind === "commission" ||
-          sh.kind === "giftcard" ||
-          sh.kind === "withdraw" ||
-          sh.kind === "claim" ||
-          sh.id?.startsWith("BUY_") ||
-          sh.id?.startsWith("CLM_"))
-    )
-
-    let mergedHistory = [...preservedServerEntries, ...clientHistory]
+    const mergedHistory: any[] = []
+    for (const sh of serverHistory) {
+      if (!sh) continue
+      if (sh.kind === "claim" && (!sh.id || !dbClaimIdSet.has(sh.id))) continue
+      if (sh.id) {
+        if (seenIds.has(sh.id)) continue
+        seenIds.add(sh.id)
+      }
+      mergedHistory.push(sh)
+    }
 
     // Ensure all DB daily claims are present in mergedHistory
-    const mergedHistoryIds = new Set(mergedHistory.map((h: any) => h?.id))
     for (const cl of dbClaims) {
-      if (!mergedHistoryIds.has(cl.id)) {
+      if (!seenIds.has(cl.id)) {
         mergedHistory.unshift({
           id: cl.id,
           at: cl.created_at ? new Date(cl.created_at).getTime() : Date.now(),
@@ -428,7 +448,7 @@ export async function POST(req: NextRequest) {
           planId: cl.plan_id,
           day: Number(cl.day_number) || 1,
         })
-        mergedHistoryIds.add(cl.id)
+        seenIds.add(cl.id)
       }
     }
 

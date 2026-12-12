@@ -154,7 +154,6 @@ export async function getUserWalletSummary(userId: string): Promise<UserWalletSu
 
   const state = parseGameState(gsRow?.state)
 
-  let historyClaims = 0
   let otherGameEarned = 0
   let historyWalletBuys = 0
 
@@ -163,15 +162,9 @@ export async function getUserWalletSummary(userId: string): Promise<UserWalletSu
       if (!h) continue
       const c = Number(h.coins) || 0
       if (
-        h.kind === "claim" &&
-        c > 0 &&
-        !String(h.id || "").startsWith("REF_") &&
-        !String(h.id || "").startsWith("ORD_")
-      ) {
-        historyClaims += c
-      } else if (
         (h.kind === "checkin" || h.kind === "welcome" || h.kind === "invite") &&
         c > 0 &&
+        Boolean(h.id) &&
         !String(h.id || "").startsWith("REF_") &&
         !String(h.id || "").startsWith("ORD_")
       ) {
@@ -185,7 +178,8 @@ export async function getUserWalletSummary(userId: string): Promise<UserWalletSu
     }
   }
 
-  const effectiveClaims = Math.max(dbClaimsTotal, historyClaims)
+  // Relational daily_claims table is the single authoritative source of truth for daily claims
+  const effectiveClaims = dbClaimsTotal
   const gameEarned = effectiveClaims + otherGameEarned
 
   const commTotal = (Number(commRow?.total) || 0) + refAdminAdj
@@ -344,7 +338,6 @@ export async function getAllUsersWalletSummary(): Promise<AllUsersWalletSummary>
     const refRejectedWithdrawn = refRejectedMap.get(uid) || 0
     const refWithdrawnTotal = refPendingWithdrawn + refApprovedWithdrawn
 
-    let historyClaims = 0
     let otherGameEarned = 0
     let historyWalletBuys = 0
 
@@ -353,15 +346,9 @@ export async function getAllUsersWalletSummary(): Promise<AllUsersWalletSummary>
         if (!h) continue
         const c = Number(h.coins) || 0
         if (
-          h.kind === "claim" &&
-          c > 0 &&
-          !String(h.id || "").startsWith("REF_") &&
-          !String(h.id || "").startsWith("ORD_")
-        ) {
-          historyClaims += c
-        } else if (
           (h.kind === "checkin" || h.kind === "welcome" || h.kind === "invite") &&
           c > 0 &&
+          Boolean(h.id) &&
           !String(h.id || "").startsWith("REF_") &&
           !String(h.id || "").startsWith("ORD_")
         ) {
@@ -374,7 +361,7 @@ export async function getAllUsersWalletSummary(): Promise<AllUsersWalletSummary>
       }
     }
 
-    const effectiveClaims = Math.max(dbClaimsTotal, historyClaims)
+    const effectiveClaims = dbClaimsTotal
     const gameEarned = effectiveClaims + otherGameEarned
 
     const totalPlanBuys = walletBuysTotal + historyWalletBuys

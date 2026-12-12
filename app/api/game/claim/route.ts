@@ -1,7 +1,7 @@
 import { type NextRequest, NextResponse } from "next/server"
 import { cookies } from "next/headers"
 import { db } from "@/lib/db"
-import { getPlan, type PlanId, dayOf, isDone, nextClaimAt, isClaimedToday, getISTDateString, type Owned } from "@/lib/game"
+import { getPlan, sanitizeOwned, dayOf, isDone, nextClaimAt, isClaimedToday, getISTDateString, type Owned } from "@/lib/game"
 import { parseGameState } from "@/lib/order-credit"
 import { getUserWalletSummary } from "@/lib/wallet-ledger"
 
@@ -52,7 +52,7 @@ export async function POST(req: NextRequest) {
       }
 
       const state = parseGameState(gsRow.state)
-      const owned: Owned[] = Array.isArray(state.owned) ? state.owned : []
+      const owned: Owned[] = sanitizeOwned(Array.isArray(state.owned) ? state.owned : [])
 
       // 2. Identify candidate plans
       const candidates = owned.filter((o) => {
@@ -107,15 +107,24 @@ export async function POST(req: NextRequest) {
           continue
         }
 
-        // E. Check if already claimed today in daily_claims table (Double check)
-        const [existingClaim] = await sql`
-          SELECT id FROM daily_claims 
-          WHERE user_id = ${uid} 
-            AND plan_instance_id = ${o.id} 
-            AND claim_date = ${todayIST} 
-            AND status = 'SUCCESS'
-          LIMIT 1
-        `
+        // E. Check if already claimed today in daily_claims table (Double check; for free plan, enforce per-user-per-day)
+        const [existingClaim] = o.planId === "free"
+          ? await sql`
+              SELECT id FROM daily_claims
+              WHERE user_id = ${uid}
+                AND plan_id = 'free'
+                AND claim_date = ${todayIST}
+                AND status = 'SUCCESS'
+              LIMIT 1
+            `
+          : await sql`
+              SELECT id FROM daily_claims 
+              WHERE user_id = ${uid} 
+                AND plan_instance_id = ${o.id} 
+                AND claim_date = ${todayIST} 
+                AND status = 'SUCCESS'
+              LIMIT 1
+            `
         if (existingClaim) {
           if (!claimAll && planInstanceId === o.id) {
             throw new ClaimError(`Today's reward for ${plan.name} has already been claimed.`, 400)
@@ -296,8 +305,18 @@ export async function POST(req: NextRequest) {
       }
     })
 
-    // 6. Fetch authoritative balance after claim
+    // 6. Fetch authoritative balance after claim and keep game_states.coins in sync
     const summary = await getUserWalletSummary(uid)
+    const finalServerState = { ...txResult.updatedState, coins: summary.availableBalance }
+
+    if (Number(txResult.updatedState.coins) !== summary.availableBalance) {
+      await db`
+        UPDATE game_states
+        SET state = ${JSON.stringify(finalServerState)}::jsonb,
+            updated_at = now()
+        WHERE user_id = ${uid}
+      `.catch(() => {})
+    }
 
     console.log(`[ClaimAPI] User ${uid} claimed ₹${txResult.totalClaimedCoins} across ${txResult.claimedCount} plan(s). New balance: ₹${summary.availableBalance}`)
 
@@ -307,8 +326,8 @@ export async function POST(req: NextRequest) {
       claimedCount: txResult.claimedCount,
       availableBalance: summary.availableBalance,
       claims: txResult.claimLogs,
-      serverState: txResult.updatedState,
-      message: `🎉 Successfully claimed ₹${txResult.totalClaimedCoins} daily returns!`,
+      serverState: finalServerState,
+      message: `Successfully claimed ₹${txResult.totalClaimedCoins} daily returns!`,
     })
   } catch (err: unknown) {
     if (err instanceof ClaimError) {
