@@ -10,6 +10,7 @@ import {
   Building2Icon,
   CheckCircle2Icon,
   ClockIcon,
+  GiftIcon,
   HelpCircleIcon,
   InfoIcon,
   LockIcon,
@@ -173,7 +174,7 @@ export default function WithdrawPage() {
   const dayName = new Date().toLocaleDateString("en-IN", { weekday: "long" })
   const isPaidInvestor =
     serverHasPaidPlan !== null ? serverHasPaidPlan : hasBoughtPaidPlan(state)
-  const mainWalletCoins = typeof serverBalance === "number" ? serverBalance : (mainBalance || state.coins)
+  const mainWalletCoins = serverBalance !== null ? mainBalance : state.coins
   const available = Math.max(0, balanceType === "main" ? mainWalletCoins : referralBalance)
   const amt = parseInt(amount, 10) || 0
   const fee = Math.round((amt * WITHDRAW_FEE_PCT) / 100)
@@ -623,9 +624,9 @@ export default function WithdrawPage() {
 
           {/* Quick preset amount pills */}
           <div className="mt-3 grid grid-cols-4 gap-2">
-            {[200, 500, 1000, available].map((v) => (
+            {[200, 500, 1000, available].map((v, idx) => (
               <button
-                key={v}
+                key={`${v}-${idx}`}
                 type="button"
                 onClick={() => {
                   setAmount(String(Math.min(v, available)))
