@@ -189,6 +189,7 @@ export const AeropayService = {
   async getBalance(): Promise<{ balance: string; frozen?: string }> {
     const body: Record<string, string | number> = {
       merchNo: MERCHANT_ID,
+      currency: "INR",
     }
     body.sign = buildSignature(body)
 
@@ -198,8 +199,8 @@ export const AeropayService = {
     }
 
     return {
-      balance: res.data?.balance ?? "0",
-      frozen: res.data?.frozen ?? "0",
+      balance: res.data?.availBal ?? res.data?.balance ?? "0",
+      frozen: res.data?.froBal ?? res.data?.frozen ?? "0",
     }
   },
 
