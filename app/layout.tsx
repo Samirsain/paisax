@@ -5,6 +5,7 @@ import { Toaster } from "@/components/ui/sonner"
 import { NotificationProvider } from "@/components/notification-provider"
 import { AuthProvider } from "@/lib/auth"
 import { Ads2PubCapture } from "@/components/ads2pub-capture"
+import { FacebookChromePrompt } from "@/components/facebook-chrome-prompt"
 import "./globals.css"
 
 const jakarta = Plus_Jakarta_Sans({
@@ -49,6 +50,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         <AuthProvider>
           <NotificationProvider />
           <Ads2PubCapture />
+          <FacebookChromePrompt />
           <AppShell>{children}</AppShell>
           <Toaster />
         </AuthProvider>
