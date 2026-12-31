@@ -1,23 +1,17 @@
 import { type NextRequest, NextResponse } from "next/server"
-import { cookies } from "next/headers"
+import { clearSession, createSession, isAdminSession } from "@/lib/session"
 
-const ADMIN_PASS = process.env.ADMIN_PASSWORD || "Rahul@#025"
+const ADMIN_PASS = process.env.ADMIN_PASSWORD
 
 export async function POST(req: NextRequest) {
   try {
     const { password } = await req.json().catch(() => ({}))
 
-    if (!password || password !== ADMIN_PASS) {
+    if (!ADMIN_PASS || password !== ADMIN_PASS) {
       return NextResponse.json({ error: "Invalid admin password" }, { status: 401 })
     }
 
-    const cookieStore = await cookies()
-    cookieStore.set("paisax_admin_session", "authenticated", {
-      httpOnly: true,
-      sameSite: "lax",
-      maxAge: 60 * 60 * 24 * 7, // 7 days
-      path: "/",
-    })
+    await createSession("admin")
 
     return NextResponse.json({ success: true })
   } catch (err) {
@@ -26,14 +20,11 @@ export async function POST(req: NextRequest) {
 }
 
 export async function GET() {
-  const cookieStore = await cookies()
-  const token = cookieStore.get("paisax_admin_session")?.value
-  const authenticated = token === "authenticated"
+  const authenticated = await isAdminSession()
   return NextResponse.json({ authenticated })
 }
 
 export async function DELETE() {
-  const cookieStore = await cookies()
-  cookieStore.delete("paisax_admin_session")
+  await clearSession("admin")
   return NextResponse.json({ success: true })
 }

@@ -1,5 +1,5 @@
 ﻿// Offline shell for PaisaX. Game state lives in localStorage so cached pages are all it needs.
-const CACHE = "paisax-v1"
+const CACHE = "paisax-v2"
 const SHELL = ["/", "/plans", "/my-plans", "/wallet", "/refer", "/profile"]
 
 self.addEventListener("install", (event) => {
@@ -31,7 +31,9 @@ const keep = (request, response) => {
 
 self.addEventListener("fetch", (event) => {
   const { request } = event
-  if (request.method !== "GET" || new URL(request.url).origin !== self.location.origin) return
+  const url = new URL(request.url)
+  // Never cache or replay private account data or stale withdrawal decisions offline.
+  if (request.method !== "GET" || url.origin !== self.location.origin || url.pathname.startsWith("/api/")) return
 
   // Hashed build files never change: serve from cache first.
   if (request.url.includes("/_next/static/")) {

@@ -1,5 +1,5 @@
 import { type NextRequest, NextResponse } from "next/server"
-import { cookies } from "next/headers"
+import { isAdminSession } from "@/lib/session"
 import { db } from "@/lib/db"
 import crypto from "crypto"
 
@@ -9,22 +9,10 @@ function generateUniqueCode(prefix = "SOLAR"): string {
   return `${prefix}-${rand}-${rand2}`
 }
 
-async function isAdminAuthenticated(req: NextRequest): Promise<boolean> {
-  const reqCookie = req.cookies.get("paisax_admin_session")?.value
-  if (reqCookie === "authenticated") return true
-  try {
-    const cookieStore = await cookies()
-    const storeCookie = cookieStore.get("paisax_admin_session")?.value
-    return storeCookie === "authenticated"
-  } catch {
-    return false
-  }
-}
-
 // GET: List all gift cards and recent redemptions
-export async function GET(req: NextRequest) {
+export async function GET() {
   try {
-    const auth = await isAdminAuthenticated(req)
+    const auth = await isAdminSession()
     if (!auth) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
     }
@@ -97,7 +85,7 @@ export async function GET(req: NextRequest) {
 // POST: Create a new gift card with money and unique code
 export async function POST(req: NextRequest) {
   try {
-    const auth = await isAdminAuthenticated(req)
+    const auth = await isAdminSession()
     if (!auth) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
     }
@@ -172,7 +160,7 @@ export async function POST(req: NextRequest) {
 // DELETE: Deactivate or remove a gift card
 export async function DELETE(req: NextRequest) {
   try {
-    const auth = await isAdminAuthenticated(req)
+    const auth = await isAdminSession()
     if (!auth) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
     }

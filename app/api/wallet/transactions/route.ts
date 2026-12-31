@@ -1,21 +1,20 @@
 import { NextResponse } from "next/server"
-import { cookies } from "next/headers"
+import { getUserId } from "@/lib/session"
 import { db } from "@/lib/db"
+import { userWithdrawals } from "@/lib/withdrawal-records"
 
 /**
  * GET /api/wallet/transactions
  * Returns all real, database-backed transactions for the logged in user:
  * - Deposit orders (SUCCESS, PENDING, FAILED)
- * - Withdrawals (PENDING, APPROVED/PAID, REJECTED)
+ * - Withdrawals and their verified payout status
  * - Referral commissions
  * - Gift card redemptions
  */
 
 export async function GET() {
+  const uid = await getUserId()
   try {
-    const cookieStore = await cookies()
-    const uid = cookieStore.get("paisax_uid")?.value
-
     if (!uid) {
       return NextResponse.json({ error: "Not authenticated" }, { status: 401 })
     }
@@ -29,14 +28,7 @@ export async function GET() {
       LIMIT 100
     `.catch(() => [])
 
-    // 2. Fetch real withdrawal records from database
-    const withdrawals = await db`
-      SELECT id, amount, fee, net_amount, status, utr, admin_note, account_number, bank_name, created_at
-      FROM withdrawals
-      WHERE user_id = ${uid}
-      ORDER BY created_at DESC
-      LIMIT 100
-    `.catch(() => [])
+    const withdrawals = await userWithdrawals(uid)
 
     // 3. Fetch referral commissions
     const commissions = await db`
@@ -60,7 +52,7 @@ export async function GET() {
 
     // 5. Fetch admin adjustments
     const adjustments = await db`
-      SELECT id, amount, adjustment_type, reason, created_at
+      SELECT id, amount, reason, created_at
       FROM wallet_adjustments
       WHERE user_id = ${uid}
       ORDER BY created_at DESC
@@ -79,11 +71,11 @@ export async function GET() {
     // Normalize all records into a unified list
     const list: Array<{
       id: string
-      type: "deposit" | "withdrawal" | "commission" | "giftcard" | "claim"
+      type: "deposit" | "withdrawal" | "commission" | "giftcard" | "claim" | "purchase" | "adjustment"
       title: string
       amount: number
       netAmount?: number
-      status: "SUCCESS" | "PENDING" | "FAILED" | "REJECTED" | "APPROVED" | "PAID"
+      status: "SUCCESS" | "PENDING" | "FAILED"
       date: string
       timestamp: number
       reference?: string
@@ -99,7 +91,7 @@ export async function GET() {
       const status = (o.status || "PENDING").toUpperCase() as any
       list.push({
         id: o.id,
-        type: isWalletBuy ? "withdrawal" : "deposit",
+        type: isWalletBuy ? "purchase" : "deposit",
         title: isRecharge
           ? "Wallet Recharge (UPI)"
           : isWalletBuy
@@ -115,30 +107,18 @@ export async function GET() {
 
     // Map withdrawals
     for (const w of withdrawals) {
-      const rawStatus = (w.status || "PENDING").toUpperCase()
-      const normalizedStatus =
-        rawStatus === "PAID" || rawStatus === "APPROVED"
-          ? "SUCCESS"
-          : rawStatus === "REJECTED"
-          ? "FAILED"
-          : "PENDING"
-
       list.push({
         id: w.id,
         type: "withdrawal",
-        title: "Bank Payout Withdrawal",
-        amount: Number(w.amount) || 0,
-        netAmount: Number(w.net_amount) || 0,
-        status: normalizedStatus as any,
-        date: w.created_at,
-        timestamp: new Date(w.created_at).getTime(),
-        reference: w.utr || w.id,
-        note: w.admin_note || (normalizedStatus === "FAILED" ? "Refunded to wallet" : undefined),
-        meta: {
-          accountNumber: w.account_number ? `****${w.account_number.slice(-4)}` : undefined,
-          bankName: w.bank_name,
-          fee: w.fee,
-        },
+        title: w.method === "UPI" ? "UPI Withdrawal" : "Bank Withdrawal",
+        amount: w.amount,
+        netAmount: w.netAmount,
+        status: w.status,
+        date: w.createdAt,
+        timestamp: new Date(w.createdAt).getTime(),
+        reference: w.utr || w.gatewayTransactionId || w.id,
+        note: w.awaitingApproval ? "Awaiting admin approval" : w.refunded ? "Refunded to wallet" : undefined,
+        meta: { accountNumber: w.maskedDestination },
       })
     }
 
@@ -173,16 +153,17 @@ export async function GET() {
 
     // Map admin adjustments
     for (const a of adjustments) {
-      const isCredit = a.adjustment_type === "credit"
+      const isCredit = Number(a.amount) > 0
       list.push({
         id: a.id,
-        type: isCredit ? "deposit" : "withdrawal",
+        type: "adjustment",
         title: `Admin Adjustment: ${a.reason || (isCredit ? "Wallet Credit" : "Wallet Debit")}`,
         amount: Math.abs(Number(a.amount) || 0),
         status: "SUCCESS",
         date: a.created_at,
         timestamp: new Date(a.created_at).getTime(),
         reference: a.id,
+        meta: { isCredit },
       })
     }
 

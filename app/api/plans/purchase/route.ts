@@ -1,5 +1,5 @@
 import { type NextRequest, NextResponse } from "next/server"
-import { cookies } from "next/headers"
+import { getUserId } from "@/lib/session"
 import { db } from "@/lib/db"
 import { getPlan, type PlanId, PLANS } from "@/lib/game"
 import { parseGameState } from "@/lib/order-credit"
@@ -21,8 +21,7 @@ function isPlanId(x: string): x is PlanId {
  */
 export async function POST(req: NextRequest) {
   try {
-    const cookieStore = await cookies()
-    const uid = cookieStore.get("paisax_uid")?.value
+    const uid = await getUserId()
 
     if (!uid) {
       return NextResponse.json({ error: "Please login to purchase a plan" }, { status: 401 })
@@ -119,82 +118,92 @@ export async function POST(req: NextRequest) {
 
     // ── 3. WALLET PAYMENT FLOW ──────────────────────────────────────────────
     if (paymentMethod === "wallet") {
-      const walletSummary = await getUserWalletSummary(uid)
-      const availableBalance = walletSummary.mainAvailableBalance
+      return await db.begin(async (sql) => {
+        await sql`SELECT id FROM users WHERE id = ${uid} FOR UPDATE`
+        await sql`SELECT user_id FROM game_states WHERE user_id = ${uid} FOR UPDATE`
+        const walletSummary = await getUserWalletSummary(uid, sql)
+        const state = walletSummary.state
+        const owned = Array.isArray(state.owned) ? state.owned : []
+        const activeCount = owned.filter((entry) => entry?.planId === planId && Number(entry.claimed || 0) < plan.days).length
+        if (activeCount >= 10) {
+          return NextResponse.json({ error: "Maximum active limit (10/10) reached for this plan" }, { status: 400 })
+        }
+        const availableBalance = walletSummary.mainAvailableBalance
 
-      if (availableBalance < plan.cost) {
-        return NextResponse.json(
-          {
-            error: `Insufficient wallet balance (₹${availableBalance}). You need ₹${plan.cost} to purchase ${plan.name}.`,
-            availableBalance,
-            required: plan.cost,
-          },
-          { status: 400 }
-        )
-      }
+        if (availableBalance < plan.cost) {
+          return NextResponse.json(
+            {
+              error: `Insufficient wallet balance (₹${availableBalance}). You need ₹${plan.cost} to purchase ${plan.name}.`,
+              availableBalance,
+              required: plan.cost,
+            },
+            { status: 400 }
+          )
+        }
 
-      const now = Date.now()
-      const rand = crypto.randomBytes(3).toString("hex").toUpperCase()
-      const orderId = `ORD_W_${now}_${rand}`
+        const now = Date.now()
+        const rand = crypto.randomBytes(3).toString("hex").toUpperCase()
+        const orderId = `ORD_W_${now}_${rand}`
 
-      // 1. Record confirmed purchase order in database
-      await db`
-        INSERT INTO orders (
-          id, user_id, plan_id, amount, status, txn_id, credited_to_wallet, created_at, updated_at
-        ) VALUES (
-          ${orderId}, ${uid}, ${planId}, ${plan.cost}, 'SUCCESS', 'WALLET_BALANCE', false, now(), now()
-        )
-      `
+        // 1. Record confirmed purchase order in database
+        await sql`
+          INSERT INTO orders (
+            id, user_id, plan_id, amount, status, txn_id, credited_to_wallet, created_at, updated_at
+          ) VALUES (
+            ${orderId}, ${uid}, ${planId}, ${plan.cost}, 'SUCCESS', 'WALLET_BALANCE', false, now(), now()
+          )
+        `
 
-      // 2. Activate plan in game state and deduct coins
-      const newPlanEntry = {
-        id: orderId,
-        planId,
-        claimed: 0,
-        boughtAt: now,
-        lastClaimAt: null,
-      }
+        // 2. Activate plan in game state and deduct coins
+        const newPlanEntry = {
+          id: orderId,
+          planId,
+          claimed: 0,
+          boughtAt: now,
+          lastClaimAt: null,
+        }
 
-      const historyDebitEntry = {
-        id: orderId,
-        at: now,
-        coins: -plan.cost,
-        kind: "buy",
-        planId,
-        amount: plan.cost,
-        paymentMethod: "wallet",
-      }
+        const historyDebitEntry = {
+          id: orderId,
+          at: now,
+          coins: -plan.cost,
+          kind: "buy",
+          planId,
+          amount: plan.cost,
+          paymentMethod: "wallet",
+        }
 
-      const updatedOwned = [newPlanEntry, ...owned]
-      const updatedHistory = [historyDebitEntry, ...(Array.isArray(state.history) ? state.history : [])]
+        const updatedOwned = [newPlanEntry, ...owned]
+        const updatedHistory = [historyDebitEntry, ...(Array.isArray(state.history) ? state.history : [])]
 
-      const nextRemainingCoins = Math.max(0, availableBalance - plan.cost)
-      const updatedState = {
-        ...state,
-        coins: nextRemainingCoins,
-        owned: updatedOwned,
-        history: updatedHistory,
-      }
+        const nextRemainingCoins = Math.max(0, walletSummary.availableBalance - plan.cost)
+        const updatedState = {
+          ...state,
+          coins: nextRemainingCoins,
+          owned: updatedOwned,
+          history: updatedHistory,
+        }
 
-      await db`
-        INSERT INTO game_states (user_id, state, updated_at)
-        VALUES (${uid}, ${JSON.stringify(updatedState)}::jsonb, now())
-        ON CONFLICT (user_id) DO UPDATE
-        SET state = ${JSON.stringify(updatedState)}::jsonb, updated_at = now()
-      `
+        await sql`
+          INSERT INTO game_states (user_id, state, updated_at)
+          VALUES (${uid}, ${JSON.stringify(updatedState)}::jsonb, now())
+          ON CONFLICT (user_id) DO UPDATE
+          SET state = ${JSON.stringify(updatedState)}::jsonb, updated_at = now()
+        `
 
-      console.log(`[PlanPurchase] User ${uid} purchased ${planId} for ₹${plan.cost} via wallet. Remaining balance: ₹${nextRemainingCoins}`)
+        console.log(`[PlanPurchase] User ${uid} purchased ${planId} for ₹${plan.cost} via wallet. Remaining balance: ₹${nextRemainingCoins}`)
 
-      return NextResponse.json({
-        success: true,
-        activated: true,
-        paymentMethod: "wallet",
-        orderId,
-        planId,
-        planName: plan.name,
-        cost: plan.cost,
-        remainingBalance: nextRemainingCoins,
-        message: `🎉 Successfully purchased ${plan.name} using wallet balance!`,
+        return NextResponse.json({
+          success: true,
+          activated: true,
+          paymentMethod: "wallet",
+          orderId,
+          planId,
+          planName: plan.name,
+          cost: plan.cost,
+          remainingBalance: nextRemainingCoins,
+          message: `🎉 Successfully purchased ${plan.name} using wallet balance!`,
+        })
       })
     }
 

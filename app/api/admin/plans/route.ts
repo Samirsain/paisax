@@ -1,5 +1,5 @@
 import { type NextRequest, NextResponse } from "next/server"
-import { cookies } from "next/headers"
+import { isAdminSession } from "@/lib/session"
 import { db } from "@/lib/db"
 import { getPlan, PLANS, type PlanId, type Owned } from "@/lib/game"
 import { parseGameState } from "@/lib/order-credit"
@@ -17,10 +17,7 @@ import crypto from "crypto"
 
 export async function POST(req: NextRequest) {
   try {
-    const cookieStore = await cookies()
-    const adminSession = cookieStore.get("paisax_admin_session")?.value
-
-    if (adminSession !== "authenticated") {
+    if (!(await isAdminSession())) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
     }
 
@@ -120,10 +117,7 @@ export async function POST(req: NextRequest) {
 
 export async function PATCH(req: NextRequest) {
   try {
-    const cookieStore = await cookies()
-    const adminSession = cookieStore.get("paisax_admin_session")?.value
-
-    if (adminSession !== "authenticated") {
+    if (!(await isAdminSession())) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
     }
 

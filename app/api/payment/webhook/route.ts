@@ -3,6 +3,7 @@ import { db } from "@/lib/db"
 import { verifySignature } from "@/lib/aeropay"
 import { AEROPAY_CALLBACK_IP } from "@/lib/gateway-config"
 import { creditOrderToUser } from "@/lib/order-credit"
+import { recordGatewayPayout } from "@/lib/withdrawals"
 
 /**
  * POST /api/payment/webhook
@@ -12,7 +13,7 @@ import { creditOrderToUser } from "@/lib/order-credit"
  *
  * Signature is verified on data{} fields only.
  *
- * orderState: 1 = success, anything else = failure
+ * Deposit state mapping is separate from payout state mapping.
  *
  * Routing by orderNo prefix:
  * - W_...  → payout (user withdrawal)
@@ -36,6 +37,9 @@ export async function POST(req: NextRequest) {
       rawBody = Object.fromEntries(new URLSearchParams(text))
     }
   } catch {
+    return new NextResponse("error", { status: 400 })
+  }
+  if (!rawBody || typeof rawBody !== "object" || Array.isArray(rawBody)) {
     return new NextResponse("error", { status: 400 })
   }
 
@@ -71,13 +75,28 @@ export async function POST(req: NextRequest) {
     console.error(`[Webhook] Invalid signature for ${orderNo}`)
     return new NextResponse("invalid signature", { status: 403 })
   }
+  if (data.merchNo && String(data.merchNo) !== process.env.AEROPAY_MERCHANT_ID) {
+    return new NextResponse("merchant mismatch", { status: 403 })
+  }
 
   console.log(`[Webhook] Received: orderNo=${orderNo}, state=${orderState}, amount=${amount}, utr=${utr}`)
 
   // ── Route by orderNo prefix ─────────────────────────────────────────
   try {
     if (orderNo.startsWith("W_")) {
-      return await handlePayout(orderNo, orderState, utr)
+      if (String(data.merchNo ?? "") !== process.env.AEROPAY_MERCHANT_ID) {
+        return new NextResponse("merchant mismatch", { status: 403 })
+      }
+      await recordGatewayPayout(orderNo, {
+        orderNo,
+        orderState: String(data.orderState ?? data.order_state ?? ""),
+        amount: String(data.amount ?? ""),
+        currency: String(data.currency ?? ""),
+        tradeNo: String(data.tradeNo ?? data.trade_no ?? ""),
+        utr: String(data.utr ?? data.businessNo ?? ""),
+        message: String(data.msg ?? "").slice(0, 500),
+      }, "WEBHOOK")
+      return new NextResponse("ok", { status: 200 })
     } else if (orderNo.startsWith("MW_")) {
       // Merchant withdrawals are not saved to DB; just log
       console.log(`[Webhook] Merchant payout ${orderNo}: state=${orderState}, utr=${utr}`)
@@ -150,19 +169,6 @@ async function handleDeposit(
     console.log(`[Webhook] Deposit ${orderNo} FAILED (state=${orderState})`)
     return new NextResponse("ok", { status: 200 })
   }
-}
-
-// ── Payout handler ────────────────────────────────────────────────────────
-
-async function handlePayout(orderNo: string, orderState: number, utr: string) {
-  // For now, log payout webhook — withdrawal tracking can be added when admin panel is built
-  console.log(`[Webhook] Payout ${orderNo}: state=${orderState}, utr=${utr}`)
-
-  // If you have a withdrawals table, update it here:
-  // orderState === 1 → completed + save UTR
-  // orderState !== 1 → rejected + refund wallet
-
-  return new NextResponse("ok", { status: 200 })
 }
 
 // Some gateways send GET for verification

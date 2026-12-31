@@ -34,7 +34,7 @@ function md5(input: string): string {
  * 4. Append API_KEY directly (no separator).
  * 5. MD5 hex lowercase.
  */
-export function buildSignature(params: Record<string, string | number | undefined>): string {
+export function buildSignature(params: Record<string, string | number | null | undefined>): string {
   const filtered: Record<string, string> = {}
   for (const [k, v] of Object.entries(params)) {
     if (k === "sign" || v === undefined || v === null || v === "") continue
@@ -49,29 +49,47 @@ export function buildSignature(params: Record<string, string | number | undefine
  * Verify an incoming webhook signature.
  * Only the fields inside `data{}` are signed.
  */
-export function verifySignature(data: Record<string, string | number | undefined>): boolean {
-  const expected = buildSignature(data)
-  return expected === String(data.sign ?? "").toLowerCase()
+export function verifySignature(data: Record<string, string | number | null | undefined>): boolean {
+  const signature = String(data.sign ?? "")
+  if (!API_KEY || !/^[a-f\d]{32}$/i.test(signature)) return false
+  if (Object.values(data).some((value) => value != null && typeof value !== "string" && typeof value !== "number")) {
+    return false
+  }
+  return crypto.timingSafeEqual(Buffer.from(buildSignature(data), "hex"), Buffer.from(signature, "hex"))
+}
+
+export class AeroPayResponseError extends Error {
+  constructor(readonly code: number, readonly gatewayMessage: string) {
+    super("AeroPay returned an error")
+  }
 }
 
 // ── HTTP helper ─────────────────────────────────────────────────────────────
 
 async function post<T = Record<string, unknown>>(
   path: string,
-  body: Record<string, string | number>
+  body: Record<string, string | number>,
+  idempotencyKey?: string,
+  timeoutMs = TIMEOUT_MS
 ): Promise<{ code: number; msg: string; data: T }> {
   const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(), TIMEOUT_MS)
+  const timer = setTimeout(() => controller.abort(), timeoutMs)
 
   try {
     const res = await fetch(`${BASE_URL}${path}`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: {
+        "Content-Type": "application/json",
+        ...(idempotencyKey ? { "Idempotency-Key": idempotencyKey } : {}),
+      },
       body: JSON.stringify(body),
       signal: controller.signal,
+      cache: "no-store",
+      redirect: "error",
     })
 
     const json = await res.json()
+    if (!res.ok || !Number.isInteger(json?.code)) throw new Error("AeroPay returned an invalid response")
     return json as { code: number; msg: string; data: T }
   } finally {
     clearTimeout(timer)
@@ -141,25 +159,22 @@ export const AeropayService = {
     orderNo: string
     amount: string          // e.g. "500.00"
     acctName: string        // holder name — English letters and spaces only
-    acctNo: string          // bank account number or UPI ID
-    acctCode?: string       // IFSC code (empty for UPI)
-    mobile?: string
+    acctNo: string          // bank account number
+    acctCode: string        // IFSC code
+    mobile: string
     notifyUrl: string
-  }): Promise<{ tradeNo?: string }> {
-    // Sanitise holder name: keep only English letters and spaces
-    const cleanName = params.acctName.replace(/[^a-zA-Z ]/g, "").trim() || "Customer"
-
+  }): Promise<{ tradeNo?: string; code: number; message: string }> {
     const body: Record<string, string | number> = {
       merchNo: MERCHANT_ID,
       orderNo: params.orderNo,
       amount: params.amount,
       currency: "INR",
-      acctName: cleanName,
+      acctName: params.acctName,
       acctNo: params.acctNo,
+      acctCode: params.acctCode,
+      mobile: params.mobile,
       notifyUrl: params.notifyUrl,
     }
-    if (params.acctCode) body.acctCode = params.acctCode
-    if (params.mobile) body.mobile = params.mobile
     body.sign = buildSignature(body)
 
     console.log("[AeroPay] payOut request:", {
@@ -170,15 +185,18 @@ export const AeropayService = {
 
     const res = await post<Record<string, string>>(
       "/api/payOut",
-      body
+      body,
+      params.orderNo
     )
 
     if (res.code !== 0) {
-      throw new Error(`AeroPay payOut failed: ${res.msg ?? "unknown error"} (code ${res.code})`)
+      throw new AeroPayResponseError(res.code, res.msg)
     }
 
     return {
       tradeNo: res.data?.tradeNo ?? res.data?.trade_no ?? undefined,
+      code: res.code,
+      message: res.msg,
     }
   },
 
@@ -189,6 +207,7 @@ export const AeropayService = {
   async getBalance(): Promise<{ balance: string; frozen?: string }> {
     const body: Record<string, string | number> = {
       merchNo: MERCHANT_ID,
+      timestamp: String(Date.now()),
       currency: "INR",
     }
     body.sign = buildSignature(body)
@@ -236,9 +255,14 @@ export const AeropayService = {
    * POST /api/payOut/query
    */
   async queryPayoutOrder(orderNo: string): Promise<{
-    orderState: number
+    orderNo: string
+    orderState: string
     amount: string
-    tradeNo?: string
+    currency: string
+    tradeNo: string
+    utr: string
+    code: number
+    message: string
   }> {
     const body: Record<string, string | number> = {
       merchNo: MERCHANT_ID,
@@ -246,15 +270,22 @@ export const AeropayService = {
     }
     body.sign = buildSignature(body)
 
-    const res = await post<Record<string, string | number>>("/api/payOut/query", body)
+    const res = await post<Record<string, string | number>>("/api/payOut/query", body, undefined, Math.min(TIMEOUT_MS, 8000))
     if (res.code !== 0) {
-      throw new Error(`AeroPay payout query failed: ${res.msg}`)
+      throw new AeroPayResponseError(res.code, res.msg)
     }
+    if (!res.data || !verifySignature(res.data)) throw new Error("Invalid AeroPay payout query signature")
+    if (res.data?.merchNo && String(res.data.merchNo) !== MERCHANT_ID) throw new Error("AeroPay merchant mismatch")
 
     return {
-      orderState: Number(res.data?.orderState ?? 0),
-      amount: String(res.data?.amount ?? "0"),
+      orderNo: String(res.data?.orderNo ?? res.data?.order_no ?? ""),
+      orderState: String(res.data?.orderState ?? res.data?.order_state ?? ""),
+      amount: String(res.data?.amount ?? ""),
+      currency: String(res.data?.currency ?? ""),
       tradeNo: String(res.data?.tradeNo ?? res.data?.trade_no ?? ""),
+      utr: String(res.data?.utr ?? res.data?.businessNo ?? ""),
+      code: res.code,
+      message: String(res.data?.msg ?? res.msg ?? "").slice(0, 500),
     }
   },
 

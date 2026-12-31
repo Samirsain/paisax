@@ -1,5 +1,5 @@
 import { type NextRequest, NextResponse } from "next/server"
-import { cookies } from "next/headers"
+import { isAdminSession } from "@/lib/session"
 import { db } from "@/lib/db"
 
 const ONESIGNAL_APP_ID = "255a95b3-0f4f-44be-b713-ee57303374a1"
@@ -7,10 +7,7 @@ const ONESIGNAL_APP_ID = "255a95b3-0f4f-44be-b713-ee57303374a1"
 // GET: Fetch list of broadcasted notifications
 export async function GET() {
   try {
-    const cookieStore = await cookies()
-    const adminSession = cookieStore.get("paisax_admin_session")?.value
-
-    if (adminSession !== "authenticated") {
+    if (!(await isAdminSession())) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
     }
 
@@ -44,10 +41,7 @@ export async function GET() {
 // POST: Create and broadcast notification
 export async function POST(req: NextRequest) {
   try {
-    const cookieStore = await cookies()
-    const adminSession = cookieStore.get("paisax_admin_session")?.value
-
-    if (adminSession !== "authenticated") {
+    if (!(await isAdminSession())) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
     }
 
@@ -135,10 +129,7 @@ export async function POST(req: NextRequest) {
 // DELETE: Remove a broadcast notification
 export async function DELETE(req: NextRequest) {
   try {
-    const cookieStore = await cookies()
-    const adminSession = cookieStore.get("paisax_admin_session")?.value
-
-    if (adminSession !== "authenticated") {
+    if (!(await isAdminSession())) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
     }
 

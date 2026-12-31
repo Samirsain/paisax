@@ -1,6 +1,6 @@
 import { type NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
-import { cookies } from "next/headers"
+import { createSession } from "@/lib/session"
 import crypto from "crypto"
 
 function hashPass(pass: string) {
@@ -17,8 +17,7 @@ export async function POST(req: NextRequest) {
     const [row] = await db`SELECT pass_hash FROM users WHERE id = ${user.id}`
     if (row.pass_hash !== hashPass(password)) return NextResponse.json({ error: "Incorrect password" }, { status: 401 })
 
-    const cookieStore = await cookies()
-    cookieStore.set("paisax_uid", user.id, { httpOnly: true, sameSite: "lax", maxAge: 60 * 60 * 24 * 30, path: "/" })
+    await createSession("user", user.id)
 
     return NextResponse.json({ id: user.id, name: user.name, phone: user.phone, inviteCode: user.invite_code })
   } catch (err) {

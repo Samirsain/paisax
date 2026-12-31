@@ -7,8 +7,9 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "migrate": "tsx --env-file=.env.local scripts/migrate.ts",
-    "test": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test lib/game.test.mts"
+    "migrate": "node --env-file=.env.local scripts/migrate.ts",
+    "test": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test lib/game.test.mts",
+    "test:withdrawals": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test lib/withdrawal-status.test.mts"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",

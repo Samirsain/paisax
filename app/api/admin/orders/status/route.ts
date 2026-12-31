@@ -1,5 +1,5 @@
 import { type NextRequest, NextResponse } from "next/server"
-import { cookies } from "next/headers"
+import { isAdminSession } from "@/lib/session"
 import { db } from "@/lib/db"
 import { AeropayService } from "@/lib/aeropay"
 import { creditOrderToUser } from "@/lib/order-credit"
@@ -14,10 +14,7 @@ import { creditOrderToUser } from "@/lib/order-credit"
  */
 export async function POST(req: NextRequest) {
   try {
-    const cookieStore = await cookies()
-    const adminSession = cookieStore.get("paisax_admin_session")?.value
-
-    if (adminSession !== "authenticated") {
+    if (!(await isAdminSession())) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
     }
 

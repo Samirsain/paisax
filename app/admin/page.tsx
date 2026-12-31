@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useEffect, useMemo } from "react"
+import { useState, useEffect, useMemo, useCallback } from "react"
 import Image from "next/image"
 import Link from "next/link"
 import {
@@ -38,6 +38,8 @@ import { toast } from "sonner"
 import { cn } from "@/lib/utils"
 import { sendTestNotification } from "@/lib/notifications"
 import { PLANS, type PlanId } from "@/lib/game"
+import { AdminWithdrawals } from "@/components/admin-withdrawals"
+import type { WithdrawalSummary } from "@/lib/withdrawal-records"
 
 interface OwnedPlanDetail {
   id?: string
@@ -121,30 +123,6 @@ interface OrderItem {
   createdAt: string
 }
 
-interface WithdrawalItem {
-  id: string
-  userId: string
-  userName: string
-  userPhone: string
-  accountName: string
-  accountNumber: string
-  bankName: string
-  ifscCode: string
-  amount: number
-  fee: number
-  netAmount: number
-  status: "PENDING" | "APPROVED" | "PAID" | "REJECTED"
-  utr: string | null
-  adminNote: string | null
-  createdAt: string
-  updatedAt: string
-  // Fund source
-  giftTotal: number
-  rechargeTotal: number
-  planDepositTotal: number
-  hasPaidPlan: boolean
-}
-
 interface CommissionItem {
   id: string
   orderId: string
@@ -188,10 +166,8 @@ interface AdminData {
     totalOrdersCount: number
     pendingWithdrawalsCount: number
     pendingWithdrawalsAmount: number
-    approvedWithdrawalsCount: number
-    approvedWithdrawalsAmount: number
-    rejectedWithdrawalsCount?: number
-    rejectedWithdrawalsAmount?: number
+    successfulWithdrawalsCount: number
+    failedWithdrawalsCount: number
     totalWithdrawalsCount: number
     totalBonusDistributed?: number
     todayBonusClaimsCount?: number
@@ -208,7 +184,6 @@ interface AdminData {
   users: UserItem[]
   paidUsers: PaidUserItem[]
   orders: OrderItem[]
-  withdrawals: WithdrawalItem[]
   commissions?: CommissionItem[]
   claims?: ClaimItem[]
 }
@@ -220,10 +195,22 @@ export default function AdminPage() {
   const [loginLoading, setLoginLoading] = useState(false)
 
   const [data, setData] = useState<AdminData | null>(null)
+  const updateWithdrawalSummary = useCallback((summary: WithdrawalSummary) => {
+    setData((current) => current && ({
+      ...current,
+      stats: {
+        ...current.stats,
+        pendingWithdrawalsCount: summary.pending,
+        pendingWithdrawalsAmount: summary.pendingAmount,
+        successfulWithdrawalsCount: summary.successful,
+        failedWithdrawalsCount: summary.failed,
+        totalWithdrawalsCount: summary.requests,
+      },
+    }))
+  }, [])
   const [loading, setLoading] = useState(true)
   const [activeTab, setActiveTab] = useState<"users" | "paid" | "withdrawals" | "orders" | "claims" | "commissions" | "giftcards" | "notifications">("users")
   const [search, setSearch] = useState("")
-  const [withdrawalFilter, setWithdrawalFilter] = useState<"ALL" | "PENDING" | "APPROVED" | "REJECTED">("ALL")
   const [orderFilter, setOrderFilter] = useState<"ALL" | "SUCCESS" | "PENDING" | "FAILED">("ALL")
   const [commissionFilter, setCommissionFilter] = useState<"ALL" | "1" | "2" | "3">("ALL")
   const [claimFilter, setClaimFilter] = useState<"ALL" | "SUCCESS" | "FAILED">("ALL")
@@ -252,14 +239,6 @@ export default function AdminPage() {
   const [deletingNotifId, setDeletingNotifId] = useState<string | null>(null)
 
   const [copiedKey, setCopiedKey] = useState<string | null>(null)
-
-  // Action modal for approving / rejecting withdrawal
-  const [selectedWithdrawal, setSelectedWithdrawal] = useState<WithdrawalItem | null>(null)
-  const [actionType, setActionType] = useState<"APPROVE" | "REJECT" | null>(null)
-  const [actionUtr, setActionUtr] = useState("")
-  const [actionNote, setActionNote] = useState("")
-  const [actionRefund, setActionRefund] = useState(true)
-  const [actionSubmitting, setActionSubmitting] = useState(false)
 
   // Plan activation & deactivation modal state
   const [selectedPlanUser, setSelectedPlanUser] = useState<UserItem | null>(null)
@@ -603,41 +582,6 @@ export default function AdminPage() {
     copyToClipboard(phones, "all_phones", "All phone numbers copied")
   }
 
-  async function handleUpdateWithdrawalStatus() {
-    if (!selectedWithdrawal || !actionType) return
-    setActionSubmitting(true)
-    try {
-      const targetStatus = actionType === "APPROVE" ? "APPROVED" : "REJECTED"
-      const res = await fetch("/api/admin/withdrawals/status", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          id: selectedWithdrawal.id,
-          status: targetStatus,
-          utr: actionUtr.trim() || undefined,
-          adminNote: actionNote.trim() || undefined,
-          refundUser: actionType === "REJECT" ? actionRefund : false,
-        }),
-      })
-
-      const json = await res.json()
-      if (res.ok && json.success) {
-        toast.success(`Withdrawal ${targetStatus.toLowerCase()} successfully!`)
-        setSelectedWithdrawal(null)
-        setActionType(null)
-        setActionUtr("")
-        setActionNote("")
-        loadData()
-      } else {
-        toast.error(json.error || "Failed to update withdrawal")
-      }
-    } catch {
-      toast.error("Network error while updating status")
-    } finally {
-      setActionSubmitting(false)
-    }
-  }
-
   // Filtered users
   const filteredUsers = useMemo(() => {
     if (!data?.users) return []
@@ -663,30 +607,6 @@ export default function AdminPage() {
         u.inviteCode.toLowerCase().includes(q)
     )
   }, [data?.paidUsers, search])
-
-  // Filtered withdrawals
-  const filteredWithdrawals = useMemo(() => {
-    if (!data?.withdrawals) return []
-    let list = data.withdrawals
-    if (withdrawalFilter !== "ALL") {
-      list = list.filter((w) => {
-        if (withdrawalFilter === "APPROVED") {
-          return w.status === "APPROVED" || w.status === "PAID"
-        }
-        return w.status === withdrawalFilter
-      })
-    }
-    const q = search.trim().toLowerCase()
-    if (!q) return list
-    return list.filter(
-      (w) =>
-        w.userPhone.includes(q) ||
-        w.userName.toLowerCase().includes(q) ||
-        w.accountNumber.includes(q) ||
-        w.ifscCode.toLowerCase().includes(q) ||
-        w.accountName.toLowerCase().includes(q)
-    )
-  }, [data?.withdrawals, withdrawalFilter, search])
 
   // Filtered orders
   const filteredOrders = useMemo(() => {
@@ -1038,7 +958,7 @@ export default function AdminPage() {
               </span>
             </p>
             <p className="mt-1 text-[11px] font-medium text-slate-400">
-              Approved: {data?.stats?.approvedWithdrawalsCount ?? 0} · Rejected: {data?.stats?.rejectedWithdrawalsCount ?? 0}
+              Successful {data?.stats?.successfulWithdrawalsCount ?? 0} · Failed {data?.stats?.failedWithdrawalsCount ?? 0}
             </p>
           </div>
 
@@ -1168,7 +1088,7 @@ export default function AdminPage() {
             >
               <CreditCardIcon className="size-3.5" />
               <span>
-                Withdrawals ({data?.withdrawals?.length ?? 0})
+                Withdrawals ({data?.stats?.totalWithdrawalsCount ?? 0})
                 {(data?.stats?.pendingWithdrawalsCount ?? 0) > 0 && (
                   <span className="ml-1 rounded-full bg-rose-500 px-1.5 py-0.2 text-[10px] text-white font-extrabold">
                     {data?.stats?.pendingWithdrawalsCount}
@@ -1586,267 +1506,7 @@ export default function AdminPage() {
           </div>
         )}
 
-        {/* ── TAB 3: WITHDRAWAL REQUESTS & BANK DETAILS ──────────────────────── */}
-        {activeTab === "withdrawals" && (
-          <div className="mt-4">
-            
-            {/* Filter buttons */}
-            <div className="flex flex-col gap-2 pb-3 sm:flex-row sm:items-center sm:justify-between">
-              <div>
-                <h2 className="text-sm font-black text-white">
-                  Bank Withdrawal Requests & Account Details ({filteredWithdrawals.length})
-                </h2>
-                <p className="text-[11px] text-slate-400">
-                  Direct Bank transfer details: Account Holder, Account Number, IFSC & Net Payout
-                </p>
-              </div>
-
-              <div className="flex items-center gap-1.5">
-                {(["ALL", "PENDING", "APPROVED", "REJECTED"] as const).map((filter) => (
-                  <button
-                    key={filter}
-                    type="button"
-                    onClick={() => setWithdrawalFilter(filter)}
-                    className={cn(
-                      "rounded-lg px-2.5 py-1 text-[11px] font-bold transition-all cursor-pointer",
-                      withdrawalFilter === filter
-                        ? "bg-amber-500 text-slate-950 font-black shadow-xs"
-                        : "bg-slate-900 text-slate-400 hover:text-white border border-slate-800"
-                    )}
-                  >
-                    {filter === "ALL" ? "All" : filter.charAt(0) + filter.slice(1).toLowerCase()}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {/* Withdrawals list */}
-            <div className="space-y-3">
-              {filteredWithdrawals.length === 0 ? (
-                <div className="rounded-2xl border border-slate-800 bg-[#0c121e] p-8 text-center text-slate-500">
-                  No withdrawal requests found
-                </div>
-              ) : (
-                filteredWithdrawals.map((w) => {
-                  const isPending = w.status === "PENDING"
-                  const isApproved = w.status === "APPROVED" || w.status === "PAID"
-                  const isRejected = w.status === "REJECTED"
-
-                  return (
-                    <div
-                      key={w.id}
-                      className={cn(
-                        "rounded-2xl border bg-[#0c121e] p-4 shadow-lg transition-all",
-                        isPending ? "border-amber-500/40" : "border-slate-800/80"
-                      )}
-                    >
-                      <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-                        
-                        {/* User & Amount */}
-                        <div className="space-y-1">
-                          <div className="flex items-center gap-2">
-                            <span className="font-mono text-xs text-slate-400">{w.id}</span>
-                            <span
-                              className={cn(
-                                "rounded-full px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider",
-                                isPending && "bg-amber-500/15 border border-amber-500/40 text-amber-400",
-                                isApproved && "bg-emerald-500/15 border border-emerald-500/40 text-emerald-400",
-                                isRejected && "bg-red-500/15 border border-red-500/40 text-red-400"
-                              )}
-                            >
-                              {w.status}
-                            </span>
-                          </div>
-
-                          <div className="flex items-center gap-2">
-                            <p className="text-base font-black text-white">{w.userName}</p>
-                            <span className="font-mono font-bold text-amber-300 text-sm">
-                              {w.userPhone}
-                            </span>
-                            <button
-                              type="button"
-                              onClick={() => copyToClipboard(w.userPhone, `w_phone_${w.id}`, "User Phone")}
-                              title="Copy Phone"
-                              className="text-slate-500 hover:text-amber-400 cursor-pointer"
-                            >
-                              <CopyIcon className="size-3" />
-                            </button>
-                          </div>
-
-                          <p className="text-[11px] text-slate-400">
-                            Requested on:{" "}
-                            {new Date(w.createdAt).toLocaleString("en-IN", {
-                              day: "2-digit",
-                              month: "short",
-                              year: "numeric",
-                              hour: "2-digit",
-                              minute: "2-digit",
-                              hour12: true,
-                            })}
-                          </p>
-
-                          {/* Fund Source Badges */}
-                          <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
-                            {!w.hasPaidPlan && (
-                              <span className="rounded-full bg-red-500/15 border border-red-500/40 px-2 py-0.5 text-[9px] font-black text-red-400 uppercase tracking-wider">
-                                ⚠ No Paid Plan
-                              </span>
-                            )}
-                            {w.hasPaidPlan && (
-                              <span className="rounded-full bg-emerald-500/15 border border-emerald-500/40 px-2 py-0.5 text-[9px] font-black text-emerald-400 uppercase tracking-wider">
-                                ✓ Paid Investor
-                              </span>
-                            )}
-                            {w.giftTotal > 0 && (
-                              <span className="rounded-full bg-purple-500/15 border border-purple-500/40 px-2 py-0.5 text-[9px] font-black text-purple-400">
-                                🎁 Gift ₹{w.giftTotal.toLocaleString("en-IN")}
-                              </span>
-                            )}
-                            {w.rechargeTotal > 0 && (
-                              <span className="rounded-full bg-blue-500/15 border border-blue-500/40 px-2 py-0.5 text-[9px] font-black text-blue-400">
-                                💳 Recharge ₹{w.rechargeTotal.toLocaleString("en-IN")}
-                              </span>
-                            )}
-                            {w.planDepositTotal > 0 && (
-                              <span className="rounded-full bg-amber-500/15 border border-amber-500/40 px-2 py-0.5 text-[9px] font-black text-amber-400">
-                                ☀ Plan Deposit ₹{w.planDepositTotal.toLocaleString("en-IN")}
-                              </span>
-                            )}
-                            {w.giftTotal === 0 && w.rechargeTotal === 0 && w.planDepositTotal === 0 && (
-                              <span className="rounded-full bg-slate-500/15 border border-slate-500/40 px-2 py-0.5 text-[9px] font-bold text-slate-400">
-                                Earnings Only
-                              </span>
-                            )}
-                          </div>
-                        </div>
-
-                        {/* Bank Details Box */}
-                        <div className="rounded-xl bg-slate-900/90 border border-slate-800 p-3 sm:min-w-[320px]">
-                          <div className="flex items-center gap-1.5 text-xs font-bold text-amber-400 mb-1.5">
-                            <Building2Icon className="size-4" />
-                            <span>Bank Account Details</span>
-                          </div>
-
-                          <div className="text-xs space-y-1">
-                            <div className="flex justify-between">
-                              <span className="text-slate-400 text-[11px]">Account Holder:</span>
-                              <span className="font-bold text-white">{w.accountName}</span>
-                            </div>
-
-                            <div className="flex items-center justify-between">
-                              <span className="text-slate-400 text-[11px]">Account No:</span>
-                              <div className="flex items-center gap-1.5">
-                                <span className="font-mono font-black text-amber-300">
-                                  {w.accountNumber}
-                                </span>
-                                <button
-                                  type="button"
-                                  onClick={() => copyToClipboard(w.accountNumber, `acc_${w.id}`, "Account Number")}
-                                  title="Copy Account Number"
-                                  className="text-slate-500 hover:text-amber-400 cursor-pointer"
-                                >
-                                  {copiedKey === `acc_${w.id}` ? (
-                                    <CheckIcon className="size-3 text-emerald-400" />
-                                  ) : (
-                                    <CopyIcon className="size-3" />
-                                  )}
-                                </button>
-                              </div>
-                            </div>
-
-                            <div className="flex items-center justify-between">
-                              <span className="text-slate-400 text-[11px]">IFSC Code:</span>
-                              <div className="flex items-center gap-1.5">
-                                <span className="font-mono font-bold text-white uppercase">
-                                  {w.ifscCode}
-                                </span>
-                                <button
-                                  type="button"
-                                  onClick={() => copyToClipboard(w.ifscCode, `ifsc_${w.id}`, "IFSC Code")}
-                                  title="Copy IFSC Code"
-                                  className="text-slate-500 hover:text-amber-400 cursor-pointer"
-                                >
-                                  {copiedKey === `ifsc_${w.id}` ? (
-                                    <CheckIcon className="size-3 text-emerald-400" />
-                                  ) : (
-                                    <CopyIcon className="size-3" />
-                                  )}
-                                </button>
-                              </div>
-                            </div>
-
-                            {w.bankName && (
-                              <div className="flex justify-between text-[11px]">
-                                <span className="text-slate-400">Bank:</span>
-                                <span className="text-slate-300 font-semibold">{w.bankName}</span>
-                              </div>
-                            )}
-                          </div>
-                        </div>
-
-                        {/* Amount & Action Buttons */}
-                        <div className="flex flex-col sm:items-end justify-between gap-3">
-                          <div className="sm:text-right">
-                            <span className="text-[10px] text-slate-400 block">Net Payout to Transfer:</span>
-                            <span className="text-xl font-black text-emerald-400 font-mono">
-                              ₹{w.netAmount.toLocaleString("en-IN")}
-                            </span>
-                            <span className="text-[10px] text-slate-500 block">
-                              (Requested: ₹{w.amount} - Fee 3%: ₹{w.fee})
-                            </span>
-                          </div>
-
-                          {isPending ? (
-                            <div className="flex items-center gap-2">
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setSelectedWithdrawal(w)
-                                  setActionType("APPROVE")
-                                  setActionUtr("")
-                                  setActionNote("")
-                                }}
-                                className="rounded-xl bg-emerald-500 px-3.5 py-1.5 text-xs font-black text-slate-950 shadow-md hover:bg-emerald-400 active:scale-95 transition-all cursor-pointer"
-                              >
-                                Approve / Paid
-                              </button>
-
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setSelectedWithdrawal(w)
-                                  setActionType("REJECT")
-                                  setActionUtr("")
-                                  setActionNote("")
-                                }}
-                                className="rounded-xl bg-red-950/60 border border-red-800/60 px-3 py-1.5 text-xs font-bold text-red-400 hover:bg-red-900/60 active:scale-95 transition-all cursor-pointer"
-                              >
-                                Reject
-                              </button>
-                            </div>
-                          ) : (
-                            <div className="text-right">
-                              {w.utr && (
-                                <p className="text-[11px] font-mono text-slate-300">
-                                  UTR: <span className="text-amber-300">{w.utr}</span>
-                                </p>
-                              )}
-                              {w.adminNote && (
-                                <p className="text-[10px] text-slate-400 italic">{w.adminNote}</p>
-                              )}
-                            </div>
-                          )}
-                        </div>
-
-                      </div>
-                    </div>
-                  )
-                })
-              )}
-            </div>
-
-          </div>
-        )}
+        {activeTab === "withdrawals" && <AdminWithdrawals search={search} onSummary={updateWithdrawalSummary} />}
 
         {/* ── TAB 4: DEPOSITS & RECHARGE ORDERS ─────────────────────────────── */}
         {activeTab === "orders" && (
@@ -2774,13 +2434,13 @@ export default function AdminPage() {
               <button
                 type="button"
                 onClick={() => {
-                  setNotifTitle("✅ Bank Withdrawals Transferred")
-                  setNotifMessage("All verified withdrawals have been successfully sent to bank accounts via IMPS.")
-                  setNotifUrl("/wallet/withdraw")
+                  setNotifTitle("Withdrawal status")
+                  setNotifMessage("Check your withdrawal history for the latest payment status and reference.")
+                  setNotifUrl("/wallet/withdraw/history")
                 }}
                 className="rounded-lg bg-slate-900 border border-slate-800 px-2.5 py-1 text-[11px] font-bold text-emerald-300 hover:bg-slate-800 transition-colors whitespace-nowrap cursor-pointer"
               >
-                🏦 Withdrawals Done
+                Withdrawal history
               </button>
 
               <button
@@ -3059,115 +2719,6 @@ export default function AdminPage() {
       </main>
 
       {/* ── APPROVE / REJECT CONFIRMATION MODAL ─────────────────────────────── */}
-      {selectedWithdrawal && actionType && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm animate-in fade-in duration-200">
-          <div className="w-full max-w-md rounded-3xl bg-[#0f172a] p-6 shadow-2xl border border-slate-700">
-            <h3 className="text-lg font-black text-white">
-              {actionType === "APPROVE" ? "Confirm Payout Approval" : "Reject Withdrawal Request"}
-            </h3>
-
-            <p className="mt-1 text-xs text-slate-400">
-              User: <strong className="text-white">{selectedWithdrawal.userName}</strong> ({selectedWithdrawal.userPhone})
-            </p>
-
-            <div className="mt-4 rounded-2xl bg-slate-900 p-3.5 border border-slate-800 text-xs space-y-1">
-              <div className="flex justify-between">
-                <span className="text-slate-400">Net Amount:</span>
-                <span className="font-mono font-black text-emerald-400 text-sm">
-                  ₹{selectedWithdrawal.netAmount.toLocaleString("en-IN")}
-                </span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-slate-400">Account:</span>
-                <span className="font-mono font-bold text-amber-300">
-                  {selectedWithdrawal.accountNumber}
-                </span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-slate-400">IFSC:</span>
-                <span className="font-mono font-bold text-white uppercase">
-                  {selectedWithdrawal.ifscCode}
-                </span>
-              </div>
-            </div>
-
-            {actionType === "APPROVE" ? (
-              <div className="mt-4">
-                <label className="text-xs font-bold text-slate-300 block mb-1">
-                  Bank UTR / Transaction Reference (Optional)
-                </label>
-                <input
-                  type="text"
-                  value={actionUtr}
-                  onChange={(e) => setActionUtr(e.target.value)}
-                  placeholder="e.g. IMPS428190381029"
-                  className="w-full rounded-xl bg-slate-900 border border-slate-700 px-3.5 py-2.5 text-xs font-mono font-bold text-white placeholder-slate-500 outline-none focus:border-amber-500"
-                />
-              </div>
-            ) : (
-              <div className="mt-4 space-y-3">
-                <div>
-                  <label className="text-xs font-bold text-slate-300 block mb-1">
-                    Rejection Reason / Admin Note
-                  </label>
-                  <input
-                    type="text"
-                    value={actionNote}
-                    onChange={(e) => setActionNote(e.target.value)}
-                    placeholder="e.g. Invalid bank details / account mismatch"
-                    className="w-full rounded-xl bg-slate-900 border border-slate-700 px-3.5 py-2.5 text-xs font-bold text-white placeholder-slate-500 outline-none focus:border-red-500"
-                  />
-                </div>
-
-                <label className="flex items-center gap-2 text-xs font-semibold text-slate-300 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={actionRefund}
-                    onChange={(e) => setActionRefund(e.target.checked)}
-                    className="rounded border-slate-700 text-amber-500 focus:ring-amber-500"
-                  />
-                  <span>Refund ₹{selectedWithdrawal.amount} coins back to user's wallet</span>
-                </label>
-              </div>
-            )}
-
-            <div className="mt-6 flex items-center justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  setSelectedWithdrawal(null)
-                  setActionType(null)
-                }}
-                disabled={actionSubmitting}
-                className="rounded-xl bg-slate-800 px-4 py-2.5 text-xs font-bold text-slate-300 hover:bg-slate-700"
-              >
-                Cancel
-              </button>
-
-              <button
-                type="button"
-                onClick={handleUpdateWithdrawalStatus}
-                disabled={actionSubmitting}
-                className={cn(
-                  "rounded-xl px-4 py-2.5 text-xs font-black text-slate-950 transition-all cursor-pointer",
-                  actionType === "APPROVE"
-                    ? "bg-emerald-400 hover:bg-emerald-300"
-                    : "bg-red-500 hover:bg-red-400 text-white"
-                )}
-              >
-                {actionSubmitting ? (
-                  <RefreshCwIcon className="size-4 animate-spin text-slate-950" />
-                ) : actionType === "APPROVE" ? (
-                  "Confirm Approval"
-                ) : (
-                  "Confirm Rejection"
-                )}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
       {/* ── USER PLAN MANAGEMENT MODAL (Activate / Deactivate Plans) ── */}
       {selectedPlanUser && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm animate-in fade-in duration-200">

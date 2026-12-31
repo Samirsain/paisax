@@ -1,4 +1,6 @@
+import type postgres from "postgres"
 import { db } from "@/lib/db"
+import { withdrawalStatus } from "@/lib/withdrawal-status"
 import { parseGameState } from "@/lib/order-credit"
 
 export interface UserWalletSummary {
@@ -46,7 +48,7 @@ export interface UserWalletSummary {
  *     3. Daily solar claims, check-ins, welcomes from game_states history
  *     4. Positive admin adjustments (balance_type = 'main')
  *   Debits:
- *     1. Non-rejected main withdrawals (balance_type = 'main' AND status != 'REJECTED')
+ *     1. Main withdrawals still reserved or paid
  *     2. Plan purchases paid using wallet balance (orders with status = 'SUCCESS' AND txn_id = 'WALLET_BALANCE')
  *     3. Negative admin adjustments (balance_type = 'main')
  * 
@@ -55,48 +57,48 @@ export interface UserWalletSummary {
  *     1. Referral commissions with status = 'PAID'
  *     2. Positive admin adjustments (balance_type = 'referral')
  *   Debits:
- *     1. Non-rejected referral withdrawals (balance_type = 'referral' AND status != 'REJECTED')
+ *     1. Referral withdrawals still reserved or paid
  *     2. Negative admin adjustments (balance_type = 'referral')
  */
-export async function getUserWalletSummary(userId: string): Promise<UserWalletSummary> {
+export async function getUserWalletSummary(userId: string, sql: postgres.ISql = db): Promise<UserWalletSummary> {
   // 1. Referral Commissions (paid)
-  const [commRow] = await db`
+  const [commRow] = await sql`
     SELECT COALESCE(SUM(commission_amount), 0) as total
     FROM referral_commissions
     WHERE recipient_id = ${userId} AND status = 'PAID'
-  `.catch(() => [{ total: 0 }])
+  `
 
   // 2. Gift Card Redemptions
-  const [giftRow] = await db`
+  const [giftRow] = await sql`
     SELECT COALESCE(SUM(amount), 0) as total
     FROM gift_card_redemptions
     WHERE user_id = ${userId}
-  `.catch(() => [{ total: 0 }])
+  `
 
   // 3. Recharge Orders (SUCCESS)
-  const [rechRow] = await db`
+  const [rechRow] = await sql`
     SELECT COALESCE(SUM(amount), 0) as total
     FROM orders
     WHERE user_id = ${userId} AND plan_id = 'recharge' AND status = 'SUCCESS'
-  `.catch(() => [{ total: 0 }])
+  `
 
   // 4. Plan Purchases paid via Wallet Balance (Debits)
-  const [walletBuysRow] = await db`
+  const [walletBuysRow] = await sql`
     SELECT COALESCE(SUM(amount), 0) as total
     FROM orders
     WHERE user_id = ${userId} 
       AND plan_id != 'recharge' 
       AND status = 'SUCCESS' 
       AND txn_id = 'WALLET_BALANCE'
-  `.catch(() => [{ total: 0 }])
+  `
 
   // 5. Withdrawals breakdown grouped by balance_type and status
-  const withRows = await db`
-    SELECT balance_type, status, COALESCE(SUM(amount), 0) as total
+  const withRows = await sql`
+    SELECT balance_type, status, gateway_checked_at IS NOT NULL AS verified, COALESCE(SUM(amount), 0) as total
     FROM withdrawals
     WHERE user_id = ${userId}
-    GROUP BY balance_type, status
-  `.catch(() => [])
+    GROUP BY balance_type, status, verified
+  `
 
   let mainPendingWithdrawn = 0
   let mainApprovedWithdrawn = 0
@@ -109,14 +111,15 @@ export async function getUserWalletSummary(userId: string): Promise<UserWalletSu
   for (const w of withRows) {
     const amt = Number(w.total) || 0
     const bType = w.balance_type === "referral" ? "referral" : "main"
+    const status = withdrawalStatus(w.status, w.verified)
     if (bType === "referral") {
-      if (w.status === "PENDING") refPendingWithdrawn += amt
-      else if (w.status === "APPROVED" || w.status === "PAID") refApprovedWithdrawn += amt
-      else if (w.status === "REJECTED") refRejectedWithdrawn += amt
+      if (status === "PENDING") refPendingWithdrawn += amt
+      else if (status === "SUCCESS") refApprovedWithdrawn += amt
+      else if (status === "FAILED") refRejectedWithdrawn += amt
     } else {
-      if (w.status === "PENDING") mainPendingWithdrawn += amt
-      else if (w.status === "APPROVED" || w.status === "PAID") mainApprovedWithdrawn += amt
-      else if (w.status === "REJECTED") mainRejectedWithdrawn += amt
+      if (status === "PENDING") mainPendingWithdrawn += amt
+      else if (status === "SUCCESS") mainApprovedWithdrawn += amt
+      else if (status === "FAILED") mainRejectedWithdrawn += amt
     }
   }
 
@@ -124,12 +127,12 @@ export async function getUserWalletSummary(userId: string): Promise<UserWalletSu
   const refWithdrawnTotal = refPendingWithdrawn + refApprovedWithdrawn
 
   // 6. Admin Adjustments
-  const adjRows = await db`
+  const adjRows = await sql`
     SELECT balance_type, COALESCE(SUM(amount), 0) as total
     FROM wallet_adjustments
     WHERE user_id = ${userId}
     GROUP BY balance_type
-  `.catch(() => [])
+  `
 
   let mainAdminAdj = 0
   let refAdminAdj = 0
@@ -140,17 +143,17 @@ export async function getUserWalletSummary(userId: string): Promise<UserWalletSu
   }
 
   // 7. Relational Daily Claims (authoritative DB records)
-  const [claimRow] = await db`
+  const [claimRow] = await sql`
     SELECT COALESCE(SUM(amount), 0) as total
     FROM daily_claims
     WHERE user_id = ${userId} AND status = 'SUCCESS'
-  `.catch(() => [{ total: 0 }])
+  `
   const dbClaimsTotal = Number(claimRow?.total) || 0
 
   // 8. Game state (daily claims, welcomes, check-ins)
-  const [gsRow] = await db`
+  const [gsRow] = await sql`
     SELECT state FROM game_states WHERE user_id = ${userId} LIMIT 1
-  `.catch(() => [undefined])
+  `
 
   const state = parseGameState(gsRow?.state)
 
@@ -259,7 +262,7 @@ export async function getAllUsersWalletSummary(): Promise<AllUsersWalletSummary>
   const gifts = await db`SELECT user_id, COALESCE(SUM(amount), 0) as total FROM gift_card_redemptions GROUP BY user_id`.catch(() => [])
   const rechs = await db`SELECT user_id, COALESCE(SUM(amount), 0) as total FROM orders WHERE plan_id = 'recharge' AND status = 'SUCCESS' GROUP BY user_id`.catch(() => [])
   const walletBuys = await db`SELECT user_id, COALESCE(SUM(amount), 0) as total FROM orders WHERE plan_id != 'recharge' AND status = 'SUCCESS' AND txn_id = 'WALLET_BALANCE' GROUP BY user_id`.catch(() => [])
-  const withs = await db`SELECT user_id, balance_type, status, COALESCE(SUM(amount), 0) as total FROM withdrawals GROUP BY user_id, balance_type, status`.catch(() => [])
+  const withs = await db`SELECT user_id, balance_type, status, gateway_checked_at IS NOT NULL AS verified, COALESCE(SUM(amount), 0) as total FROM withdrawals GROUP BY user_id, balance_type, status, verified`.catch(() => [])
   const adjs = await db`SELECT user_id, balance_type, COALESCE(SUM(amount), 0) as total FROM wallet_adjustments GROUP BY user_id, balance_type`.catch(() => [])
   const claims = await db`SELECT user_id, COALESCE(SUM(amount), 0) as total FROM daily_claims WHERE status = 'SUCCESS' GROUP BY user_id`.catch(() => [])
 
@@ -289,14 +292,15 @@ export async function getAllUsersWalletSummary(): Promise<AllUsersWalletSummary>
   for (const w of withs) {
     const amt = Number(w.total) || 0
     const bType = w.balance_type === "referral" ? "referral" : "main"
+    const status = withdrawalStatus(w.status, w.verified)
     if (bType === "referral") {
-      if (w.status === "PENDING") refPendingMap.set(w.user_id, (refPendingMap.get(w.user_id) || 0) + amt)
-      else if (w.status === "APPROVED" || w.status === "PAID") refApprovedMap.set(w.user_id, (refApprovedMap.get(w.user_id) || 0) + amt)
-      else if (w.status === "REJECTED") refRejectedMap.set(w.user_id, (refRejectedMap.get(w.user_id) || 0) + amt)
+      if (status === "PENDING") refPendingMap.set(w.user_id, (refPendingMap.get(w.user_id) || 0) + amt)
+      else if (status === "SUCCESS") refApprovedMap.set(w.user_id, (refApprovedMap.get(w.user_id) || 0) + amt)
+      else if (status === "FAILED") refRejectedMap.set(w.user_id, (refRejectedMap.get(w.user_id) || 0) + amt)
     } else {
-      if (w.status === "PENDING") mainPendingMap.set(w.user_id, (mainPendingMap.get(w.user_id) || 0) + amt)
-      else if (w.status === "APPROVED" || w.status === "PAID") mainApprovedMap.set(w.user_id, (mainApprovedMap.get(w.user_id) || 0) + amt)
-      else if (w.status === "REJECTED") mainRejectedMap.set(w.user_id, (mainRejectedMap.get(w.user_id) || 0) + amt)
+      if (status === "PENDING") mainPendingMap.set(w.user_id, (mainPendingMap.get(w.user_id) || 0) + amt)
+      else if (status === "SUCCESS") mainApprovedMap.set(w.user_id, (mainApprovedMap.get(w.user_id) || 0) + amt)
+      else if (status === "FAILED") mainRejectedMap.set(w.user_id, (mainRejectedMap.get(w.user_id) || 0) + amt)
     }
   }
 

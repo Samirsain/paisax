@@ -1,4 +1,5 @@
 import postgres from "postgres"
+import { readFileSync } from "node:fs"
 
 const connectionString = process.env.DATABASE_URL_UNPOOLED || process.env.DATABASE_URL!
 const db = postgres(connectionString, { ssl: "require" })
@@ -95,6 +96,7 @@ async function migrate() {
     FROM (
       SELECT DISTINCT ON (user_id) user_id, account_name, account_number, bank_name, ifsc_code, created_at
       FROM withdrawals
+      WHERE account_number <> '' AND ifsc_code <> ''
       ORDER BY user_id, created_at DESC
     ) w
     WHERE u.id = w.user_id AND u.bank_account_number IS NULL;
@@ -150,6 +152,36 @@ async function migrate() {
   await db`CREATE INDEX IF NOT EXISTS idx_gift_card_redemptions_user ON gift_card_redemptions(user_id);`
   await db`CREATE INDEX IF NOT EXISTS idx_gift_card_redemptions_card ON gift_card_redemptions(card_id);`
   console.log("✓ gift_card_redemptions table and indexes")
+
+  await db`
+    CREATE TABLE IF NOT EXISTS wallet_adjustments (
+      id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      user_id UUID NOT NULL REFERENCES users(id),
+      amount NUMERIC(12, 2) NOT NULL,
+      balance_type VARCHAR(16) NOT NULL DEFAULT 'main',
+      reason TEXT NOT NULL,
+      admin_id TEXT NOT NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    )
+  `
+  await db`
+    CREATE TABLE IF NOT EXISTS daily_claims (
+      id TEXT PRIMARY KEY,
+      user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      plan_instance_id TEXT NOT NULL,
+      plan_id TEXT NOT NULL,
+      day_number INT NOT NULL,
+      claim_date TEXT NOT NULL,
+      amount NUMERIC(12, 2) NOT NULL,
+      status TEXT NOT NULL DEFAULT 'SUCCESS',
+      error_message TEXT,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+      UNIQUE (user_id, plan_instance_id, claim_date)
+    )
+  `
+  await db.begin(async (sql) => {
+    await sql.unsafe(readFileSync(new URL("./withdrawals.sql", import.meta.url), "utf8")).simple()
+  })
 
   console.log("✅ Migration complete!")
   await db.end()

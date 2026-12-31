@@ -1,7 +1,7 @@
 "use client"
 
 import Link from "next/link"
-import { useState, useEffect, useMemo } from "react"
+import { useState, useEffect, useMemo, useCallback } from "react"
 import { useRouter } from "next/navigation"
 import {
   ArrowDownLeftIcon,
@@ -29,10 +29,11 @@ import { Button } from "@/components/ui/button"
 import { getPlan, type Entry } from "@/lib/game"
 import { clockTime, dayLabel, fmt, useStore } from "@/lib/store"
 import { cn } from "@/lib/utils"
+import { WithdrawalStatusBadge } from "@/components/withdrawal-status-badge"
 
 interface RealTxItem {
   id: string
-  type: "deposit" | "withdrawal" | "claim" | "commission" | "giftcard"
+  type: "deposit" | "withdrawal" | "claim" | "commission" | "giftcard" | "purchase" | "adjustment"
   title: string
   amount: number
   netAmount?: number
@@ -67,8 +68,8 @@ export default function WalletPage() {
   const [copiedId, setCopiedId] = useState<string | null>(null)
 
   // Load real database transactions
-  async function loadTransactions() {
-    setLoadingTx(true)
+  const loadTransactions = useCallback(async (showLoading = true) => {
+    if (showLoading) setLoadingTx(true)
     try {
       const res = await fetch("/api/wallet/transactions")
       if (res.ok) {
@@ -80,14 +81,26 @@ export default function WalletPage() {
     } catch {
       // Graceful fallback
     } finally {
-      setLoadingTx(false)
+      if (showLoading) setLoadingTx(false)
     }
-  }
+  }, [])
 
   useEffect(() => {
     loadTransactions()
     syncWithServer().catch(() => {})
   }, [])
+
+  useEffect(() => {
+    const refresh = () => {
+      if (document.visibilityState === "visible") void loadTransactions(false)
+    }
+    const timer = setInterval(refresh, 10_000)
+    document.addEventListener("visibilitychange", refresh)
+    return () => {
+      clearInterval(timer)
+      document.removeEventListener("visibilitychange", refresh)
+    }
+  }, [loadTransactions])
 
   // Combine real DB records with local daily return claims
   const combinedTransactions = useMemo(() => {
@@ -477,7 +490,7 @@ export default function WalletPage() {
 
           <button
             type="button"
-            onClick={loadTransactions}
+            onClick={() => loadTransactions()}
             disabled={loadingTx}
             className="flex items-center gap-1 text-[11px] font-bold text-amber-700 bg-amber-50 px-2.5 py-1 rounded-xl border border-amber-200/80 hover:bg-amber-100 active:scale-95 transition-all cursor-pointer"
             title="Refresh transactions"
@@ -527,7 +540,8 @@ export default function WalletPage() {
               const isSuccess = tx.status === "SUCCESS"
               const isPending = tx.status === "PENDING"
               const isFailed = tx.status === "FAILED"
-              const isCredit = tx.type === "deposit" || tx.type === "claim" || tx.type === "commission" || tx.type === "giftcard"
+              const isCredit = tx.type === "adjustment" ? Boolean(tx.meta?.isCredit)
+                : tx.type !== "withdrawal" && tx.type !== "purchase"
 
               return (
                 <div key={tx.id} className="flex items-center justify-between p-3.5 hover:bg-amber-50/30 transition-colors">
@@ -542,7 +556,8 @@ export default function WalletPage() {
                         tx.type === "deposit" && isSuccess && "bg-emerald-50 text-emerald-600 border-emerald-200",
                         tx.type === "deposit" && isPending && "bg-amber-50 text-amber-600 border-amber-200",
                         tx.type === "deposit" && isFailed && "bg-rose-50 text-rose-600 border-rose-200",
-                        tx.type === "withdrawal" && isSuccess && "bg-slate-100 text-slate-800 border-slate-200",
+                        (tx.type === "purchase" || tx.type === "adjustment" || (tx.type === "withdrawal" && isSuccess)) &&
+                          "bg-slate-100 text-slate-800 border-slate-200",
                         tx.type === "withdrawal" && isPending && "bg-amber-50 text-amber-600 border-amber-200 animate-pulse",
                         tx.type === "withdrawal" && isFailed && "bg-rose-50 text-rose-600 border-rose-200",
                         (tx.type === "claim" || tx.type === "commission" || tx.type === "giftcard") &&
@@ -551,7 +566,7 @@ export default function WalletPage() {
                     >
                       {tx.type === "deposit" ? (
                         <ArrowDownLeftIcon className="size-4.5" />
-                      ) : tx.type === "withdrawal" ? (
+                      ) : !isCredit ? (
                         <ArrowUpRightIcon className="size-4.5" />
                       ) : (
                         <CoinsIcon className="size-4.5" />
@@ -623,6 +638,7 @@ export default function WalletPage() {
 
                     {/* Status Pill */}
                     <div className="mt-1 flex justify-end">
+                      {tx.type === "withdrawal" ? <WithdrawalStatusBadge status={tx.status} /> : (
                       <span
                         className={cn(
                           "inline-flex items-center gap-1 rounded-full px-2 py-0.2 text-[9px] font-black border",
@@ -640,6 +656,7 @@ export default function WalletPage() {
                         )}
                         <span>{tx.status}</span>
                       </span>
+                      )}
                     </div>
 
                   </div>

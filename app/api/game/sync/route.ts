@@ -1,5 +1,5 @@
 import { type NextRequest, NextResponse } from "next/server"
-import { cookies } from "next/headers"
+import { clearSession, getUserId } from "@/lib/session"
 import { db } from "@/lib/db"
 import { AeropayService } from "@/lib/aeropay"
 import { sanitizeOwned } from "@/lib/game"
@@ -21,8 +21,7 @@ import { getUserWalletSummary } from "@/lib/wallet-ledger"
 
 export async function GET() {
   try {
-    const cookieStore = await cookies()
-    const uid = cookieStore.get("paisax_uid")?.value
+    const uid = await getUserId()
 
     if (!uid) {
       return NextResponse.json({ authenticated: false })
@@ -35,7 +34,7 @@ export async function GET() {
 
     if (!user) {
       // User wiped from DB — force logout
-      cookieStore.delete("paisax_uid")
+      await clearSession("user")
       return NextResponse.json({ authenticated: false, forceLogout: true })
     }
 
@@ -335,8 +334,7 @@ export async function GET() {
 
 export async function POST(req: NextRequest) {
   try {
-    const cookieStore = await cookies()
-    const uid = cookieStore.get("paisax_uid")?.value
+    const uid = await getUserId()
 
     if (!uid) {
       return NextResponse.json({ error: "Not logged in" }, { status: 401 })

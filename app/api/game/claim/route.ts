@@ -1,5 +1,5 @@
 import { type NextRequest, NextResponse } from "next/server"
-import { cookies } from "next/headers"
+import { getUserId } from "@/lib/session"
 import { db } from "@/lib/db"
 import { getPlan, sanitizeOwned, dayOf, isDone, nextClaimAt, isClaimedToday, getISTDateString, type Owned } from "@/lib/game"
 import { parseGameState } from "@/lib/order-credit"
@@ -28,8 +28,7 @@ class ClaimError extends Error {
  */
 export async function POST(req: NextRequest) {
   try {
-    const cookieStore = await cookies()
-    const uid = cookieStore.get("paisax_uid")?.value
+    const uid = await getUserId()
 
     if (!uid) {
       return NextResponse.json({ success: false, error: "Please log in to claim rewards" }, { status: 401 })

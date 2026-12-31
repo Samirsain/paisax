@@ -1,25 +1,15 @@
-import { type NextRequest, NextResponse } from "next/server"
-import { cookies } from "next/headers"
+import { NextResponse } from "next/server"
+import { isAdminSession } from "@/lib/session"
 import { db } from "@/lib/db"
+import { adminWithdrawals } from "@/lib/withdrawal-records"
 import { getPlan, type PlanId, getISTDateString } from "@/lib/game"
 import { getAllUsersWalletSummary } from "@/lib/wallet-ledger"
 
-export async function GET(req: NextRequest) {
+export async function GET() {
+  if (!(await isAdminSession())) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+  }
   try {
-    let adminSession = req.cookies.get("paisax_admin_session")?.value
-    if (!adminSession) {
-      try {
-        const cookieStore = await cookies()
-        adminSession = cookieStore.get("paisax_admin_session")?.value
-      } catch {
-        // ignore prerender context
-      }
-    }
-
-    if (adminSession !== "authenticated") {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
-    }
-
     // 1. Fetch all users with their game state & parent inviter
     const usersRows = await db`
       SELECT 
@@ -67,37 +57,7 @@ export async function GET(req: NextRequest) {
       return []
     })
 
-    // 3. Fetch all withdrawals with fund source breakdown
-    const withdrawalsRows = await db`
-      SELECT 
-        w.id,
-        w.user_id,
-        w.account_name,
-        w.account_number,
-        w.bank_name,
-        w.ifsc_code,
-        w.amount,
-        w.fee,
-        w.net_amount,
-        w.status,
-        w.utr,
-        w.admin_note,
-        w.created_at,
-        w.updated_at,
-        w.balance_type,
-        u.name as user_name,
-        u.phone as user_phone,
-        COALESCE((SELECT SUM(gcr.amount) FROM gift_card_redemptions gcr WHERE gcr.user_id = w.user_id), 0) as gift_total,
-        COALESCE((SELECT SUM(o2.amount) FROM orders o2 WHERE o2.user_id = w.user_id AND o2.plan_id = 'recharge' AND o2.status = 'SUCCESS'), 0) as recharge_total,
-        COALESCE((SELECT SUM(o3.amount) FROM orders o3 WHERE o3.user_id = w.user_id AND o3.plan_id != 'free' AND o3.plan_id != 'recharge' AND o3.status = 'SUCCESS'), 0) as plan_deposit_total,
-        EXISTS(SELECT 1 FROM orders o4 WHERE o4.user_id = w.user_id AND o4.plan_id != 'free' AND o4.plan_id != 'recharge' AND o4.status = 'SUCCESS') as has_paid_plan
-      FROM withdrawals w
-      JOIN users u ON u.id = w.user_id
-      ORDER BY w.created_at DESC
-    `.catch((err) => {
-      console.error("Failed to query withdrawals:", err)
-      return []
-    })
+    const { summary: withdrawalSummary } = await adminWithdrawals()
 
     // 4. Fetch all referral commissions
     const commissionsRows = await db`
@@ -344,25 +304,6 @@ export async function GET(req: NextRequest) {
     const totalDeposits = successfulOrdersList.reduce((sum: number, o: any) => sum + (Number(o.amount) || 0), 0)
     const totalDepositsCount = successfulOrdersList.length
 
-    const pendingWithdrawals = withdrawalsRows.filter((w: any) => w.status === "PENDING")
-    const approvedWithdrawals = withdrawalsRows.filter((w: any) => w.status === "APPROVED" || w.status === "PAID")
-    const rejectedWithdrawals = withdrawalsRows.filter((w: any) => w.status === "REJECTED")
-
-    const pendingWithdrawalsAmount = pendingWithdrawals.reduce(
-      (sum: number, w: any) => sum + (Number(w.net_amount) || Number(w.amount) || 0),
-      0
-    )
-
-    const approvedWithdrawalsAmount = approvedWithdrawals.reduce(
-      (sum: number, w: any) => sum + (Number(w.net_amount) || Number(w.amount) || 0),
-      0
-    )
-
-    const rejectedWithdrawalsAmount = rejectedWithdrawals.reduce(
-      (sum: number, w: any) => sum + (Number(w.net_amount) || Number(w.amount) || 0),
-      0
-    )
-
     // Bonus stats calculation
     const totalBonusDistributed = users.reduce((sum: number, u: any) => sum + (Number(u.bonusAmountClaimed) || 0), 0)
     const todayDay = Math.floor(Date.now() / 86400000)
@@ -404,13 +345,11 @@ export async function GET(req: NextRequest) {
         totalDeposits,
         totalDepositsCount,
         totalOrdersCount: realPaidOrders.length,
-        pendingWithdrawalsCount: pendingWithdrawals.length,
-        pendingWithdrawalsAmount,
-        approvedWithdrawalsCount: approvedWithdrawals.length,
-        approvedWithdrawalsAmount,
-        rejectedWithdrawalsCount: rejectedWithdrawals.length,
-        rejectedWithdrawalsAmount,
-        totalWithdrawalsCount: withdrawalsRows.length,
+        pendingWithdrawalsCount: withdrawalSummary.pending,
+        pendingWithdrawalsAmount: withdrawalSummary.pendingAmount,
+        successfulWithdrawalsCount: withdrawalSummary.successful,
+        failedWithdrawalsCount: withdrawalSummary.failed,
+        totalWithdrawalsCount: withdrawalSummary.requests,
         totalBonusDistributed,
         todayBonusClaimsCount,
         todayBonusClaimsAmount,
@@ -436,30 +375,6 @@ export async function GET(req: NextRequest) {
         status: o.status,
         txnId: o.txn_id,
         createdAt: o.created_at,
-      })),
-      withdrawals: withdrawalsRows.map((w: any) => ({
-        id: w.id,
-        userId: w.user_id,
-        userName: w.user_name,
-        userPhone: w.user_phone,
-        accountName: w.account_name,
-        accountNumber: w.account_number,
-        bankName: w.bank_name || "Bank Transfer",
-        ifscCode: w.ifsc_code,
-        amount: Number(w.amount) || 0,
-        fee: Number(w.fee) || 0,
-        netAmount: Number(w.net_amount) || 0,
-        status: w.status,
-        balanceType: w.balance_type || "main",
-        utr: w.utr,
-        adminNote: w.admin_note,
-        createdAt: w.created_at,
-        updatedAt: w.updated_at,
-        // Fund source breakdown
-        giftTotal: Number(w.gift_total) || 0,
-        rechargeTotal: Number(w.recharge_total) || 0,
-        planDepositTotal: Number(w.plan_deposit_total) || 0,
-        hasPaidPlan: Boolean(w.has_paid_plan),
       })),
       commissions: commissionsRows.map((c: any) => ({
         id: c.id,

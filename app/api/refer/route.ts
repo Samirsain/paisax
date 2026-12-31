@@ -1,5 +1,5 @@
 import { type NextRequest, NextResponse } from "next/server"
-import { cookies } from "next/headers"
+import { getUserId } from "@/lib/session"
 import { db } from "@/lib/db"
 import { getUserWalletSummary } from "@/lib/wallet-ledger"
 
@@ -9,10 +9,8 @@ function maskPhone(phone: string | null | undefined): string {
 }
 
 export async function GET(req: NextRequest) {
+  const uid = await getUserId()
   try {
-    const cookieStore = await cookies()
-    const uid = cookieStore.get("paisax_uid")?.value
-
     if (!uid) {
       return NextResponse.json({ error: "Please log in" }, { status: 401 })
     }

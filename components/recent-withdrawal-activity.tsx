@@ -4,7 +4,6 @@ import { useState, useEffect } from "react"
 import { CheckCircle2Icon, ShieldCheckIcon, ClockIcon, Building2Icon, ArrowRightIcon } from "lucide-react"
 import Link from "next/link"
 import { fmt } from "@/lib/store"
-import { cn } from "@/lib/utils"
 
 interface ActivityItem {
   id: string
@@ -13,13 +12,11 @@ interface ActivityItem {
   status: string
   time: string
   method: string
-  isDemo: boolean
 }
 
 export function RecentWithdrawalActivity() {
   const [items, setItems] = useState<ActivityItem[]>([])
   const [loading, setLoading] = useState(true)
-  const [filter, setFilter] = useState<"all" | "real">("all")
 
   useEffect(() => {
     fetch("/api/wallet/withdraw/activity")
@@ -34,11 +31,6 @@ export function RecentWithdrawalActivity() {
       })
       .finally(() => setLoading(false))
   }, [])
-
-  const filteredItems = items.filter((item) => {
-    if (filter === "real") return !item.isDemo
-    return true
-  })
 
   return (
     <div className="flex flex-col gap-2.5 mt-2">
@@ -57,7 +49,7 @@ export function RecentWithdrawalActivity() {
         <div className="flex items-center gap-1">
           <span className="text-[10px] font-bold text-amber-800 bg-amber-100/70 px-2.5 py-0.5 rounded-full border border-amber-200 flex items-center gap-1">
             <ShieldCheckIcon className="size-3 text-amber-700" />
-            <span>Bank Verified</span>
+            <span>Verified</span>
           </span>
         </div>
       </div>
@@ -69,10 +61,10 @@ export function RecentWithdrawalActivity() {
         <div className="bg-amber-50/60 px-4 py-2 border-b border-amber-100/70 flex items-center justify-between text-[11px] text-slate-600">
           <span className="flex items-center gap-1 font-semibold text-slate-700">
             <Building2Icon className="size-3.5 text-amber-600" />
-            <span>Direct IMPS/NEFT Transfers</span>
+            <span>Bank payouts</span>
           </span>
           <span className="text-[10px] text-slate-500 font-medium">
-            500+ Record Capacity • Privacy Masked
+            Gateway confirmed
           </span>
         </div>
 
@@ -82,12 +74,12 @@ export function RecentWithdrawalActivity() {
             <div className="p-8 text-center text-xs text-slate-400 font-medium">
               Loading recent payouts…
             </div>
-          ) : filteredItems.length === 0 ? (
+          ) : items.length === 0 ? (
             <div className="p-8 text-center text-xs text-slate-400 font-medium">
               No recent withdrawals recorded yet
             </div>
           ) : (
-            filteredItems.slice(0, 50).map((tx, idx) => (
+            items.slice(0, 50).map((tx, idx) => (
               <div
                 key={`${tx.id}-${idx}`}
                 className="flex items-center justify-between p-3 px-4 hover:bg-amber-50/30 transition-colors"
@@ -100,15 +92,7 @@ export function RecentWithdrawalActivity() {
                   <div>
                     <div className="flex items-center gap-1.5">
                       <p className="text-xs font-bold text-slate-900">{tx.name}</p>
-                      {tx.isDemo ? (
-                        <span className="rounded bg-slate-100 px-1.5 py-0.2 text-[9px] font-black uppercase text-slate-500 border border-slate-200">
-                          DEMO
-                        </span>
-                      ) : (
-                        <span className="rounded-full bg-emerald-50 px-1.5 py-0.2 text-[9px] font-black uppercase text-emerald-700 border border-emerald-200">
-                          LIVE
-                        </span>
-                      )}
+
                     </div>
                     <p className="text-[10px] text-slate-400 font-mono mt-0.5">
                       {tx.id.length > 14 ? tx.id.slice(0, 14) + "…" : tx.id} • {tx.method} • {tx.time}

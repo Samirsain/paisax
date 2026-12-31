@@ -1,5 +1,5 @@
 import { type NextRequest, NextResponse } from "next/server"
-import { cookies } from "next/headers"
+import { getUserId } from "@/lib/session"
 import { db } from "@/lib/db"
 import { AeropayService } from "@/lib/aeropay"
 import { getPlan, type PlanId } from "@/lib/game"
@@ -22,8 +22,7 @@ import crypto from "crypto"
  */
 export async function POST(req: NextRequest) {
   // ── Auth check ──────────────────────────────────────────────────────────
-  const cookieStore = await cookies()
-  const uid = cookieStore.get("paisax_uid")?.value
+  const uid = await getUserId()
   if (!uid) return NextResponse.json({ error: "Not logged in" }, { status: 401 })
 
   const body = await req.json().catch(() => ({}))
